@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CaprinTrack - Gestion d'élevage de caprins</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <!-- Navigation -->
+    <nav class="navbar">
+      <div class="nav-container">
+        <div class="nav-logo">
+          <span class="logo-icon">🐐</span>
+          <span>CaprinTrack</span>
+        </div>
+        <ul class="nav-menu">
+          <li><button class="nav-btn active" data-page="dashboard">📊 Dashboard</button></li>
+          <li><button class="nav-btn" data-page="animals">🐐 Mes Caprins</button></li>
+          <li><button class="nav-btn" data-page="health">🏥 Santé</button></li>
+          <li><button class="nav-btn" data-page="production">🥛 Production</button></li>
+          <li><button class="nav-btn" data-page="reproduction">👶 Reproduction</button></li>
+        </ul>
+      </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- Dashboard Page -->
+      <section id="dashboard" class="page active">
+        <div class="page-header">
+          <h1>📊 Dashboard</h1>
+          <p>Résumé de votre élevage</p>
+        </div>
+
+        <div class="dashboard-grid">
+          <div class="stat-card">
+            <div class="stat-value" id="totalAnimals">0</div>
+            <div class="stat-label">Caprins Total</div>
+            <div class="stat-icon">🐐</div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-value" id="femaleCount">0</div>
+            <div class="stat-label">Femelles</div>
+            <div class="stat-icon">🐐</div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-value" id="maleCount">0</div>
+            <div class="stat-label">Mâles</div>
+            <div class="stat-icon">🐏</div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-value" id="totalProduction">0L</div>
+            <div class="stat-label">Lait/Jour</div>
+            <div class="stat-icon">🥛</div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-value" id="averageAge">0ans</div>
+            <div class="stat-label">Âge moyen</div>
+            <div class="stat-icon">📅</div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-value" id="healthyCount">0</div>
+            <div class="stat-label">En bonne santé</div>
+            <div class="stat-icon">✅</div>
+          </div>
+        </div>
+
+        <div class="dashboard-section">
+          <h2>Derniers événements</h2>
+          <div id="recentEvents" class="events-list">
+            <p class="empty-message">Aucun événement pour le moment</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Animals Page -->
+      <section id="animals" class="page">
+        <div class="page-header">
+          <h1>🐐 Mes Caprins</h1>
+          <button class="btn btn-primary" id="addAnimalBtn">+ Ajouter un caprin</button>
+        </div>
+
+        <div class="search-box">
+          <input type="text" id="searchAnimals" placeholder="Rechercher par nom ou ID...">
+        </div>
+
+        <div id="animalsList" class="animals-grid">
+          <p class="empty-message">Aucun caprin enregistré. Commencez par en ajouter un!</p>
+        </div>
+      </section>
+
+      <!-- Health Page -->
+      <section id="health" class="page">
+        <div class="page-header">
+          <h1>🏥 Santé</h1>
+          <button class="btn btn-primary" id="addHealthBtn">+ Ajouter un événement santé</button>
+        </div>
+
+        <div class="filter-box">
+          <select id="healthFilter">
+            <option value="">Tous les événements</option>
+            <option value="vaccination">Vaccination</option>
+            <option value="traitement">Traitement</option>
+            <option value="observation">Observation</option>
+            <option value="visite-vet">Visite vétérinaire</option>
+          </select>
+        </div>
+
+        <div id="healthList" class="health-list">
+          <p class="empty-message">Aucun événement de santé enregistré</p>
+        </div>
+      </section>
+
+      <!-- Production Page -->
+      <section id="production" class="page">
+        <div class="page-header">
+          <h1>🥛 Production de Lait</h1>
+          <button class="btn btn-primary" id="addProductionBtn">+ Ajouter une production</button>
+        </div>
+
+        <div class="production-stats">
+          <div class="prod-stat">
+            <span class="stat-label">Production totale</span>
+            <span class="stat-value" id="totalLitres">0L</span>
+          </div>
+          <div class="prod-stat">
+            <span class="stat-label">Moyenne/Jour</span>
+            <span class="stat-value" id="averageProduction">0L</span>
+          </div>
+        </div>
+
+        <div id="productionList" class="production-list">
+          <p class="empty-message">Aucune production enregistrée</p>
+        </div>
+      </section>
+
+      <!-- Reproduction Page -->
+      <section id="reproduction" class="page">
+        <div class="page-header">
+          <h1>👶 Reproduction</h1>
+          <button class="btn btn-primary" id="addReproductionBtn">+ Ajouter un événement</button>
+        </div>
+
+        <div id="reproductionList" class="reproduction-list">
+          <p class="empty-message">Aucun événement de reproduction enregistré</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Modals -->
+    <div id="animalModal" class="modal">
+      <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>Ajouter/Modifier un caprin</h2>
+        <form id="animalForm">
+          <div class="form-group">
+            <label>ID/Numéro du caprin *</label>
+            <input type="text" id="animalId" required>
+          </div>
+          <div class="form-group">
+            <label>Nom *</label>
+            <input type="text" id="animalName" required>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Sexe *</label>
+              <select id="animalGender" required>
+                <option value="">Sélectionner</option>
+                <option value="F">Femelle</option>
+                <option value="M">Mâle</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Race</label>
+              <input type="text" id="animalBreed" placeholder="Ex: Alpine, Saanen...">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Date de naissance *</label>
+              <input type="date" id="animalBirth" required>
+            </div>
+            <div class="form-group">
+              <label>Poids (kg)</label>
+              <input type="number" id="animalWeight" step="0.1">
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Statut</label>
+            <select id="animalStatus">
+              <option value="actif">Actif</option>
+              <option value="reproducteur">Reproducteur</option>
+              <option value="retraite">Retraite</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Notes</label>
+            <textarea id="animalNotes" rows="3"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('animalModal')">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="healthModal" class="modal">
+      <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>Ajouter un événement de santé</h2>
+        <form id="healthForm">
+          <div class="form-group">
+            <label>Caprin *</label>
+            <select id="healthAnimal" required></select>
+          </div>
+          <div class="form-group">
+            <label>Type d'événement *</label>
+            <select id="healthType" required>
+              <option value="">Sélectionner</option>
+              <option value="vaccination">Vaccination</option>
+              <option value="traitement">Traitement</option>
+              <option value="observation">Observation</option>
+              <option value="visite-vet">Visite vétérinaire</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Description *</label>
+            <input type="text" id="healthDescription" required placeholder="Ex: Vaccination contre la clavelée">
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Date *</label>
+              <input type="date" id="healthDate" required>
+            </div>
+            <div class="form-group">
+              <label>Coût (€)</label>
+              <input type="number" id="healthCost" step="0.01">
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Notes</label>
+            <textarea id="healthNotes" rows="3"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('healthModal')">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="productionModal" class="modal">
+      <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>Ajouter une production de lait</h2>
+        <form id="productionForm">
+          <div class="form-group">
+            <label>Caprin *</label>
+            <select id="productionAnimal" required></select>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Date *</label>
+              <input type="date" id="productionDate" required>
+            </div>
+            <div class="form-group">
+              <label>Quantité (litres) *</label>
+              <input type="number" id="productionQuantity" step="0.1" min="0" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Qualité (couleur, goût)</label>
+            <textarea id="productionQuality" rows="2" placeholder="Observations sur la qualité..."></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('productionModal')">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="reproductionModal" class="modal">
+      <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>Ajouter un événement de reproduction</h2>
+        <form id="reproductionForm">
+          <div class="form-group">
+            <label>Type d'événement *</label>
+            <select id="reproType" required>
+              <option value="">Sélectionner</option>
+              <option value="accouplement">Accouplement</option>
+              <option value="mise-bas">Mise bas</option>
+              <option value="diagnostic-gestation">Diagnostic de gestation</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Femelle *</label>
+            <select id="reproFemale" required></select>
+          </div>
+          <div class="form-group" id="maleField" style="display:none;">
+            <label>Mâle</label>
+            <select id="reproMale"></select>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Date *</label>
+              <input type="date" id="reproDate" required>
+            </div>
+            <div class="form-group" id="numberOfKidsField" style="display:none;">
+              <label>Nombre de chevreaux</label>
+              <input type="number" id="numberOfKids" min="0">
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Notes</label>
+            <textarea id="reproNotes" rows="3"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('reproductionModal')">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Detail Modal -->
+    <div id="detailModal" class="modal">
+      <div class="modal-content">
+        <span class="close">&times;</span>
+        <div id="detailContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
