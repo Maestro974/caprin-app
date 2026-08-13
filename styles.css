@@ -1169,6 +1169,37 @@ body {
   color: var(--secondary);
 }
 
+/* ===== État de synchronisation ===== */
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.62em;
+  font-weight: normal;
+  background: rgba(255, 255, 255, 0.18);
+  color: white;
+  padding: 5px 12px;
+  border-radius: 20px;
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sync-status.sync-error {
+  background: rgba(239, 68, 68, 0.85);
+}
+
+.sync-status.sync-offline,
+.sync-status.sync-off {
+  background: rgba(255, 255, 255, 0.12);
+  opacity: 0.8;
+}
+
+.sync-icon {
+  font-size: 1.1em;
+}
+
 /* ===== Alimentation ===== */
 .feeding-totals {
   display: grid;
@@ -1438,5 +1469,14 @@ body {
 
   .feeding-totals {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* Sur petit écran, seule l'icône d'état reste affichée */
+  .sync-text {
+    display: none;
+  }
+
+  .sync-status {
+    padding: 4px 8px;
   }
 }

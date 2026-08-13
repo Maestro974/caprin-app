@@ -67,18 +67,43 @@ Vous pouvez ajouter vos propres compléments, en supprimer, et revenir à tout m
 ### 📤 Sorties du troupeau
 Vendu, mort, abattu ou perdu, avec date, motif et prix. L'animal quitte les statistiques et les rappels, mais sa fiche et son historique restent consultables. La sortie est réversible.
 
-## 💾 Sauvegarde des données
+## 💾 Données et synchronisation
 
-Les données sont stockées **localement dans le navigateur** (localStorage). Elles persistent après fermeture, mais restent propres à cet appareil **et à ce navigateur** : le téléphone et l'ordinateur ne partagent pas les mêmes données.
+Le stockage de travail est le **localStorage du navigateur** : l'application reste utilisable sans réseau, et toute saisie faite hors ligne part au retour de la connexion.
 
-Pour exporter depuis la console du navigateur :
-```js
-JSON.stringify(data.exportData())
+Par-dessus, une **synchronisation Firestore** partage les données entre tous les appareils (téléphone, tablette, ordinateur) en temps réel. L'état est affiché dans la barre du haut : `☁️ Synchronisé`, `🔄 Envoi…`, `📴 Local` ou `⚠️ Synchro KO`.
+
+### Activer la synchronisation
+
+**1. Fournir la configuration Firebase** — sur Render, *Settings → Environment* → ajouter la variable `FIREBASE_CONFIG` contenant le JSON de configuration du projet, sur une seule ligne :
+
+```json
+{"apiKey":"…","authDomain":"…","projectId":"…","storageBucket":"…","messagingSenderId":"…","appId":"…"}
 ```
-Et pour réimporter :
-```js
-data.importData(objet)
+
+> Cette clé **n'est pas dans le dépôt** : le serveur l'injecte à l'exécution via `/firebase-config.js`. Le dépôt étant public, une clé en dur exposerait toutes les applications du même projet Firebase.
+
+**2. Publier les règles Firestore** — console Firebase → *Firestore Database → Règles*, ajouter la collection utilisée par l'application :
+
 ```
+match /zotzanimos/{document=**} {
+  allow read, write: if true;
+}
+```
+
+Sans cette étape, l'application affiche `⚠️ Synchro KO` et continue en local seul.
+
+### Sauvegarde manuelle
+
+Depuis la console du navigateur :
+```js
+JSON.stringify(data.exportData())   // exporter
+data.importData(objet)              // réimporter
+```
+
+### Troupeau initial
+
+Au premier lancement sur un appareil vierge, les caprins du classeur *Calcul alimentation Cabris* sont créés automatiquement avec leur historique de pesées. L'import est rejouable sans risque de doublon (identifiants stables) et reste accessible depuis la page *Mes Caprins* quand le troupeau est vide.
 
 ## 🛠️ Technologies
 

@@ -1,4 +1,4 @@
-// Constantes d'élevage (en jours)
+﻿// Constantes d'élevage (en jours)
 const GESTATION_DAYS = 150;        // durée moyenne de gestation d'une chèvre
 const DIAGNOSTIC_DAYS = 35;        // échographie / diagnostic de gestation
 const DRYING_OFF_DAYS = 90;        // tarissement, ~60 jours avant la mise bas
@@ -116,8 +116,14 @@ class CaprinData {
     }
   }
 
-  save(key) {
-    localStorage.setItem(key, JSON.stringify(this[key === 'dismissedReminders' ? 'dismissed' : key]));
+  // Toutes les écritures passent par ici: le stockage local reste la
+  // source de travail, et `onChange` permet à la synchronisation cloud
+  // de répliquer la modification sans que le reste du code s'en occupe.
+  persist(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+    if (typeof this.onChange === 'function' && !this.applyingRemote) {
+      this.onChange(key, value);
+    }
   }
 
   // Migration des données enregistrées par les versions précédentes
@@ -154,7 +160,7 @@ class CaprinData {
 
   // ---------- Animals ----------
   saveAnimals() {
-    localStorage.setItem('animals', JSON.stringify(this.animals));
+    this.persist('animals', this.animals);
   }
 
   addAnimal(animal) {
@@ -272,7 +278,7 @@ class CaprinData {
 
   // ---------- Health Events ----------
   saveHealth() {
-    localStorage.setItem('health', JSON.stringify(this.health));
+    this.persist('health', this.health);
   }
 
   addHealthEvent(event) {
@@ -296,7 +302,7 @@ class CaprinData {
 
   // ---------- Production ----------
   saveProduction() {
-    localStorage.setItem('production', JSON.stringify(this.production));
+    this.persist('production', this.production);
   }
 
   addProduction(prod) {
@@ -394,7 +400,7 @@ class CaprinData {
 
   // ---------- Pesées ----------
   saveWeights() {
-    localStorage.setItem('weights', JSON.stringify(this.weights));
+    this.persist('weights', this.weights);
   }
 
   addWeight(entry) {
@@ -437,7 +443,7 @@ class CaprinData {
 
   // ---------- Reproduction ----------
   saveReproduction() {
-    localStorage.setItem('reproduction', JSON.stringify(this.reproduction));
+    this.persist('reproduction', this.reproduction);
   }
 
   addReproductionEvent(event) {
@@ -481,7 +487,7 @@ class CaprinData {
 
   // ---------- Rappels ----------
   saveDismissed() {
-    localStorage.setItem('dismissedReminders', JSON.stringify(this.dismissed));
+    this.persist('dismissedReminders', this.dismissed);
   }
 
   dismissReminder(id) {
@@ -586,7 +592,7 @@ class CaprinData {
   }
 
   saveSupplements() {
-    localStorage.setItem('supplements', JSON.stringify(this.supplements));
+    this.persist('supplements', this.supplements);
   }
 
   resetSupplements() {

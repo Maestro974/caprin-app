@@ -21,6 +21,25 @@ const TYPES = {
 
 const server = http.createServer((req, res) => {
   const requested = decodeURIComponent(req.url.split('?')[0]);
+
+  // Configuration Firebase injectée depuis l'environnement, jamais versionnée.
+  // Absente, l'application fonctionne en stockage local seul.
+  if (requested === '/firebase-config.js') {
+    let config = 'null';
+    if (process.env.FIREBASE_CONFIG) {
+      try {
+        config = JSON.stringify(JSON.parse(process.env.FIREBASE_CONFIG));
+      } catch (e) {
+        console.error('FIREBASE_CONFIG n\'est pas un JSON valide:', e.message);
+      }
+    }
+    res.writeHead(200, {
+      'Content-Type': TYPES['.js'],
+      'Cache-Control': 'no-store'
+    });
+    res.end(`window.FIREBASE_CONFIG = ${config};`);
+    return;
+  }
   const file = path.join(ROOT, requested === '/' ? 'index.html' : requested);
 
   // Empêche de sortir du dossier servi

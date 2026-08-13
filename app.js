@@ -196,6 +196,14 @@ class CaprinApp {
         break;
       }
       case 'goto-reminders': this.switchPage('reminders'); break;
+      case 'seed-herd': {
+        const { animalsAdded, weightsAdded } = Seed.apply();
+        alert(animalsAdded || weightsAdded
+          ? `${animalsAdded} caprin(s) et ${weightsAdded} pesée(s) importés du tableur.`
+          : 'Vos caprins du tableur sont déjà présents.');
+        this.refresh();
+        break;
+      }
     }
   }
 
@@ -357,7 +365,12 @@ class CaprinApp {
         ? '<p class="empty-message">Aucun caprin ne correspond à cette recherche</p>'
         : this.animalFilter === 'sortis'
           ? '<p class="empty-message">Aucune sortie enregistrée</p>'
-          : '<p class="empty-message">Aucun caprin enregistré. Commencez par en ajouter un!</p>';
+          : `<div class="empty-message">
+               <p>Aucun caprin enregistré.</p>
+               <button class="btn btn-secondary" data-action="seed-herd" style="margin-top:15px;">
+                 Réimporter les caprins du tableur
+               </button>
+             </div>`;
       return;
     }
 
@@ -1307,3 +1320,8 @@ function closeModal(modalId) {
 
 // Initialize app
 const app = new CaprinApp();
+
+// Troupeau du tableur au premier lancement, puis synchronisation cloud
+Seed.autoApply();
+Sync.init();
+app.refresh();
