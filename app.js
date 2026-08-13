@@ -1,135 +1,213 @@
 // App Controller
+const REMINDER_ICONS = {
+  'mise-bas': '👶',
+  'diagnostic': '🔍',
+  'tarissement': '🚱',
+  'vaccination': '💉'
+};
+
+const EXIT_LABELS = {
+  vendu: 'Vendu',
+  mort: 'Mort',
+  abattu: 'Abattu',
+  perdu: 'Perdu / volé'
+};
+
 class CaprinApp {
   constructor() {
     this.currentPage = 'dashboard';
     this.editingAnimalId = null;
+    this.exitingAnimalId = null;
+    this.weighingAnimalId = null;
+    this.animalFilter = 'actifs';
+    this.animalSearch = '';
+    this.reminderFilter = '';
     this.init();
   }
 
   init() {
     this.setupEventListeners();
     this.renderDashboard();
+    this.updateReminderBadge();
   }
 
   setupEventListeners() {
     // Navigation
     document.querySelectorAll('.nav-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const page = e.target.dataset.page;
-        this.switchPage(page);
-      });
+      btn.addEventListener('click', () => this.switchPage(btn.dataset.page));
     });
 
-    // Animal Modal
-    document.getElementById('addAnimalBtn').addEventListener('click', () => {
-      this.editingAnimalId = null;
-      this.openModal('animalModal');
+    // Actions déléguées: les listes sont regénérées en permanence,
+    // on écoute au niveau du document via les attributs data-action.
+    document.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-action]');
+      if (!target) return;
+      this.handleAction(target.dataset.action, target.dataset.id, target);
     });
 
+    // Caprins
+    document.getElementById('addAnimalBtn').addEventListener('click', () => this.openAnimalModal());
     document.getElementById('animalForm').addEventListener('submit', (e) => {
       e.preventDefault();
       this.saveAnimal();
     });
-
-    // Health Modal
-    document.getElementById('addHealthBtn').addEventListener('click', () => {
-      this.openModal('healthModal');
-      this.populateAnimalSelect('healthAnimal', 'F');
+    document.getElementById('searchAnimals').addEventListener('input', (e) => {
+      this.animalSearch = e.target.value;
+      this.renderAnimals();
+    });
+    document.getElementById('animalFilter').addEventListener('change', (e) => {
+      this.animalFilter = e.target.value;
+      this.renderAnimals();
     });
 
+    // Santé
+    document.getElementById('addHealthBtn').addEventListener('click', () => {
+      this.resetForm('healthForm');
+      this.populateAnimalSelect('healthAnimal');
+      this.setToday('healthDate');
+      this.openModal('healthModal');
+    });
     document.getElementById('healthForm').addEventListener('submit', (e) => {
       e.preventDefault();
       this.saveHealth();
     });
-
     document.getElementById('healthFilter').addEventListener('change', (e) => {
       this.renderHealth(e.target.value);
     });
 
-    // Production Modal
+    // Production
     document.getElementById('addProductionBtn').addEventListener('click', () => {
-      this.openModal('productionModal');
+      this.resetForm('productionForm');
       this.populateAnimalSelect('productionAnimal', 'F');
+      this.setToday('productionDate');
+      this.openModal('productionModal');
     });
-
     document.getElementById('productionForm').addEventListener('submit', (e) => {
       e.preventDefault();
       this.saveProduction();
     });
 
-    // Reproduction Modal
+    // Traite rapide
+    document.getElementById('quickMilkBtn').addEventListener('click', () => this.openQuickMilk());
+    document.getElementById('quickMilkDate').addEventListener('change', () => this.renderQuickMilkList());
+    document.getElementById('quickMilkForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveQuickMilk();
+    });
+    document.getElementById('quickMilkList').addEventListener('input', () => this.updateQuickMilkTotal());
+
+    // Reproduction
     document.getElementById('addReproductionBtn').addEventListener('click', () => {
-      this.openModal('reproductionModal');
+      this.resetForm('reproductionForm');
       this.populateAnimalSelect('reproFemale', 'F');
       this.populateAnimalSelect('reproMale', 'M');
+      this.setToday('reproDate');
+      this.updateReproFields('');
+      this.openModal('reproductionModal');
     });
-
     document.getElementById('reproductionForm').addEventListener('submit', (e) => {
       e.preventDefault();
       this.saveReproduction();
     });
-
     document.getElementById('reproType').addEventListener('change', (e) => {
       this.updateReproFields(e.target.value);
     });
+    document.getElementById('reproFemale').addEventListener('change', () => this.onRepoFemaleChange());
+    document.getElementById('reproDate').addEventListener('change', () => this.onRepoFemaleChange());
+    document.getElementById('addKidBtn').addEventListener('click', () => this.addKidRow());
 
-    // Search
-    document.getElementById('searchAnimals').addEventListener('input', (e) => {
-      this.renderAnimals(e.target.value);
+    // Pesées
+    document.getElementById('weightForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveWeight();
     });
 
-    // Modal closes
+    // Sorties du troupeau
+    document.getElementById('exitForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveExit();
+    });
+    document.getElementById('exitReason').addEventListener('change', (e) => {
+      document.getElementById('exitPriceField').style.display =
+        e.target.value === 'vendu' ? 'block' : 'none';
+    });
+
+    // Rappels
+    document.getElementById('reminderFilter').addEventListener('change', (e) => {
+      this.reminderFilter = e.target.value;
+      this.renderReminders();
+    });
+    document.getElementById('restoreRemindersBtn').addEventListener('click', () => {
+      data.restoreReminders();
+      this.renderReminders();
+      this.updateReminderBadge();
+    });
+
+    // Fermeture des modales
     document.querySelectorAll('.close').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.target.closest('.modal').classList.remove('active');
-      });
+      btn.addEventListener('click', (e) => e.target.closest('.modal').classList.remove('active'));
     });
-
-    // Close modal when clicking outside
     window.addEventListener('click', (e) => {
-      if (e.target.classList.contains('modal')) {
-        e.target.classList.remove('active');
-      }
+      if (e.target.classList.contains('modal')) e.target.classList.remove('active');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeAllModals();
     });
   }
 
-  // Pages
-  switchPage(page) {
-    this.currentPage = page;
-
-    // Update nav
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-      btn.classList.remove('active');
-      if (btn.dataset.page === page) btn.classList.add('active');
-    });
-
-    // Hide all pages
-    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-
-    // Show selected page
-    document.getElementById(page).classList.add('active');
-
-    // Render page content
-    switch (page) {
-      case 'dashboard':
-        this.renderDashboard();
-        break;
-      case 'animals':
-        this.renderAnimals();
-        break;
-      case 'health':
-        this.renderHealth();
-        break;
-      case 'production':
-        this.renderProduction();
-        break;
-      case 'reproduction':
-        this.renderReproduction();
-        break;
+  handleAction(action, id, element) {
+    switch (action) {
+      case 'animal-detail': this.showAnimalDetail(id); break;
+      case 'animal-edit': this.editAnimal(id); break;
+      case 'animal-delete': this.deleteAnimal(id); break;
+      case 'animal-exit': this.openExitModal(id); break;
+      case 'animal-return': this.cancelExit(id); break;
+      case 'add-weight': this.openWeightModal(id); break;
+      case 'delete-weight': this.deleteWeight(id, element.dataset.animal); break;
+      case 'delete-health': this.deleteHealthEvent(id); break;
+      case 'delete-production': this.deleteProduction(id); break;
+      case 'delete-repro': this.deleteReproduction(id); break;
+      case 'dismiss-reminder': this.dismissReminder(id); break;
+      case 'remove-kid': element.closest('.kid-row').remove(); break;
+      case 'goto-reminders': this.switchPage('reminders'); break;
     }
   }
 
-  // Dashboard
+  // ---------- Pages ----------
+  switchPage(page) {
+    this.currentPage = page;
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.page === page);
+    });
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById(page).classList.add('active');
+    window.scrollTo({ top: 0 });
+
+    switch (page) {
+      case 'dashboard': this.renderDashboard(); break;
+      case 'reminders': this.renderReminders(); break;
+      case 'animals': this.renderAnimals(); break;
+      case 'health': this.renderHealth(document.getElementById('healthFilter').value); break;
+      case 'production': this.renderProduction(); break;
+      case 'reproduction': this.renderReproduction(); break;
+    }
+  }
+
+  // Rafraîchit la page courante + les indicateurs globaux
+  refresh() {
+    this.updateReminderBadge();
+    switch (this.currentPage) {
+      case 'dashboard': this.renderDashboard(); break;
+      case 'reminders': this.renderReminders(); break;
+      case 'animals': this.renderAnimals(); break;
+      case 'health': this.renderHealth(document.getElementById('healthFilter').value); break;
+      case 'production': this.renderProduction(); break;
+      case 'reproduction': this.renderReproduction(); break;
+    }
+  }
+
+  // ---------- Dashboard ----------
   renderDashboard() {
     const stats = data.getStats();
 
@@ -137,66 +215,152 @@ class CaprinApp {
     document.getElementById('femaleCount').textContent = stats.femaleCount;
     document.getElementById('maleCount').textContent = stats.maleCount;
     document.getElementById('totalProduction').textContent = stats.totalProduction + 'L';
-    document.getElementById('averageAge').textContent = stats.averageAge + 'ans';
+    document.getElementById('averageAge').textContent = stats.averageAge + ' ans';
     document.getElementById('healthyCount').textContent = stats.healthyCount;
 
-    const events = data.getRecentEvents();
-    const eventsList = document.getElementById('recentEvents');
+    const alert = document.getElementById('reminderAlert');
+    const urgent = data.getReminders().filter(r => r.days <= 7);
+    alert.innerHTML = urgent.length
+      ? `
+        <div class="alert" data-action="goto-reminders">
+          <span class="alert-icon">📅</span>
+          <div>
+            <strong>${urgent.length} échéance${urgent.length > 1 ? 's' : ''} à traiter</strong>
+            <div class="alert-detail">${urgent.slice(0, 3).map(r =>
+              `${escapeHtml(r.animalName)} — ${escapeHtml(r.title.toLowerCase())} ${this.relativeDays(r.days)}`
+            ).join(' · ')}${urgent.length > 3 ? ' · …' : ''}</div>
+          </div>
+          <span class="alert-arrow">→</span>
+        </div>
+      `
+      : '';
 
-    if (events.length === 0) {
-      eventsList.innerHTML = '<p class="empty-message">Aucun événement pour le moment</p>';
+    document.getElementById('dashboardChart').innerHTML =
+      Charts.bars(data.getMonthlyProduction(12).map(m => ({ label: m.label, value: m.total })), { unit: 'L' });
+
+    const events = data.getRecentEvents(8);
+    document.getElementById('recentEvents').innerHTML = events.length
+      ? events.map(event => `
+          <div class="event-item">
+            <div>
+              <span class="event-emoji">${event.emoji}</span>
+              <strong>${escapeHtml(event.description)}</strong>
+              <br>
+              <small style="color: var(--gray);">${formatDate(event.date)}</small>
+            </div>
+          </div>
+        `).join('')
+      : '<p class="empty-message">Aucun événement pour le moment</p>';
+  }
+
+  // ---------- Rappels ----------
+  relativeDays(days) {
+    if (days < 0) return `en retard de ${Math.abs(days)} j`;
+    if (days === 0) return "aujourd'hui";
+    if (days === 1) return 'demain';
+    return `dans ${days} j`;
+  }
+
+  updateReminderBadge() {
+    const badge = document.getElementById('navReminderBadge');
+    const count = data.getReminders().filter(r => r.days <= 7).length;
+    badge.textContent = count;
+    badge.hidden = count === 0;
+  }
+
+  renderReminders() {
+    const list = document.getElementById('remindersList');
+    let reminders = data.getReminders();
+
+    if (this.reminderFilter === 'urgent') {
+      reminders = reminders.filter(r => r.days <= 7);
+    } else if (this.reminderFilter) {
+      reminders = reminders.filter(r => r.kind === this.reminderFilter);
+    }
+
+    if (!reminders.length) {
+      list.innerHTML = `<p class="empty-message">Rien à prévoir. Les échéances apparaissent dès qu'un accouplement ou une vaccination est enregistré.</p>`;
       return;
     }
 
-    eventsList.innerHTML = events.map(event => `
-      <div class="event-item">
-        <div>
-          <span style="font-size: 1.2em; margin-right: 10px;">${event.emoji}</span>
-          <strong>${event.description}</strong>
-          <br>
-          <small style="color: var(--gray);">${new Date(event.date).toLocaleDateString('fr-FR')}</small>
+    list.innerHTML = reminders.map(r => `
+      <div class="reminder-item ${r.urgency}">
+        <div class="reminder-icon">${REMINDER_ICONS[r.kind] || '📌'}</div>
+        <div class="reminder-body">
+          <div class="reminder-title">${escapeHtml(r.title)}</div>
+          <div class="reminder-animal" data-action="animal-detail" data-id="${escapeHtml(r.animalId)}">
+            ${escapeHtml(r.animalName)}
+          </div>
+          <div class="reminder-detail">${escapeHtml(r.detail)}</div>
+        </div>
+        <div class="reminder-side">
+          <div class="reminder-date">${formatDate(r.date)}</div>
+          <div class="reminder-days">${this.relativeDays(r.days)}</div>
+          <button class="btn btn-secondary btn-small" data-action="dismiss-reminder" data-id="${escapeHtml(r.id)}">Ignorer</button>
         </div>
       </div>
     `).join('');
   }
 
-  // Animals
-  renderAnimals(searchTerm = '') {
-    const animalsList = document.getElementById('animalsList');
-    let animals = data.animals;
+  dismissReminder(id) {
+    data.dismissReminder(id);
+    this.renderReminders();
+    this.updateReminderBadge();
+  }
 
-    if (searchTerm) {
+  // ---------- Caprins ----------
+  renderAnimals() {
+    const list = document.getElementById('animalsList');
+
+    let animals = this.animalFilter === 'actifs' ? data.getActiveAnimals()
+      : this.animalFilter === 'sortis' ? data.getExitedAnimals()
+      : data.animals;
+
+    const search = this.animalSearch.trim().toLowerCase();
+    if (search) {
       animals = animals.filter(a =>
-        a.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        a.id.toLowerCase().includes(searchTerm.toLowerCase())
+        (a.name || '').toLowerCase().includes(search) ||
+        (a.id || '').toLowerCase().includes(search)
       );
     }
 
-    if (animals.length === 0) {
-      animalsList.innerHTML = '<p class="empty-message">Aucun caprin enregistré. Commencez par en ajouter un!</p>';
+    if (!animals.length) {
+      list.innerHTML = search
+        ? '<p class="empty-message">Aucun caprin ne correspond à cette recherche</p>'
+        : this.animalFilter === 'sortis'
+          ? '<p class="empty-message">Aucune sortie enregistrée</p>'
+          : '<p class="empty-message">Aucun caprin enregistré. Commencez par en ajouter un!</p>';
       return;
     }
 
-    animalsList.innerHTML = animals.map(animal => {
-      const age = this.calculateAge(animal.birthDate);
-      const gender = animal.gender === 'F' ? '🐐' : '🐏';
+    animals.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+    list.innerHTML = animals.map(animal => {
+      const id = escapeHtml(animal.id);
+      const weight = data.getLatestWeight(animal.id);
+      const children = data.getChildren(animal.id).length;
 
       return `
-        <div class="animal-card" onclick="app.showAnimalDetail('${animal.id}')">
+        <div class="animal-card ${animal.exitDate ? 'exited' : ''}" data-action="animal-detail" data-id="${id}">
           <div class="animal-header">
-            <span class="animal-name">${animal.name}</span>
-            <span class="animal-gender">${gender}</span>
+            <span class="animal-name">${escapeHtml(animal.name)}</span>
+            <span class="animal-gender">${animal.gender === 'F' ? '🐐' : '🐏'}</span>
           </div>
+          ${animal.exitDate ? `<div class="exit-badge">📤 ${escapeHtml(EXIT_LABELS[animal.exitReason] || animal.exitReason)} le ${formatDate(animal.exitDate)}</div>` : ''}
           <div class="animal-info">
-            <span><strong>ID:</strong> ${animal.id}</span>
-            <span><strong>Race:</strong> ${animal.breed || 'Non spécifiée'}</span>
-            <span><strong>Âge:</strong> ${age} ans</span>
-            <span><strong>Statut:</strong> ${animal.status}</span>
-            ${animal.weight ? `<span><strong>Poids:</strong> ${animal.weight} kg</span>` : ''}
+            <span><strong>ID:</strong> ${id}</span>
+            <span><strong>Race:</strong> ${escapeHtml(animal.breed || 'Non spécifiée')}</span>
+            <span><strong>Âge:</strong> ${formatAge(animal.birthDate)}</span>
+            <span><strong>Statut:</strong> ${escapeHtml(animal.status || 'actif')}</span>
+            ${weight ? `<span><strong>Poids:</strong> ${weight.weight} kg</span>` : ''}
+            ${children ? `<span><strong>Descendants:</strong> ${children}</span>` : ''}
           </div>
           <div class="animal-actions">
-            <button class="btn btn-primary btn-small" onclick="event.stopPropagation(); app.editAnimal('${animal.id}')">Modifier</button>
-            <button class="btn btn-danger btn-small" onclick="event.stopPropagation(); app.deleteAnimal('${animal.id}')">Supprimer</button>
+            <button class="btn btn-primary btn-small" data-action="animal-edit" data-id="${id}">Modifier</button>
+            ${animal.exitDate
+              ? `<button class="btn btn-secondary btn-small" data-action="animal-return" data-id="${id}">Annuler la sortie</button>`
+              : `<button class="btn btn-secondary btn-small" data-action="animal-exit" data-id="${id}">Sortie</button>`}
+            <button class="btn btn-danger btn-small" data-action="animal-delete" data-id="${id}">Suppr.</button>
           </div>
         </div>
       `;
@@ -205,328 +369,688 @@ class CaprinApp {
 
   showAnimalDetail(animalId) {
     const animal = data.getAnimal(animalId);
+    if (!animal) return;
+
+    const id = escapeHtml(animal.id);
     const health = data.getHealthByAnimal(animalId);
     const production = data.getProductionByAnimal(animalId);
+    const weights = data.getWeightsByAnimal(animalId);
+    const { mother, father } = data.getParents(animal);
+    const children = data.getChildren(animalId);
+    const gain = data.getDailyGain(animalId);
+    const totalMilk = production.reduce((sum, p) => sum + parseFloat(p.quantity || 0), 0);
 
-    const age = this.calculateAge(animal.birthDate);
-    const gender = animal.gender === 'F' ? 'Femelle' : 'Mâle';
+    const parentLink = (parent, role) => parent
+      ? `<span class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(parent.id)}">${escapeHtml(parent.name)}</span>`
+      : `<span class="pedigree-empty">${role} inconnu${role === 'Mère' ? 'e' : ''}</span>`;
 
-    const content = `
-      <h2>${animal.name}</h2>
-      <div style="background: var(--light); padding: 20px; border-radius: 6px; margin-bottom: 20px;">
-        <p><strong>ID:</strong> ${animal.id}</p>
-        <p><strong>Sexe:</strong> ${gender}</p>
-        <p><strong>Race:</strong> ${animal.breed || 'Non spécifiée'}</p>
-        <p><strong>Âge:</strong> ${age} ans</p>
-        <p><strong>Date de naissance:</strong> ${new Date(animal.birthDate).toLocaleDateString('fr-FR')}</p>
-        <p><strong>Poids:</strong> ${animal.weight || 'Non enregistré'} kg</p>
-        <p><strong>Statut:</strong> ${animal.status}</p>
-        ${animal.notes ? `<p><strong>Notes:</strong> ${animal.notes}</p>` : ''}
+    document.getElementById('detailContent').innerHTML = `
+      <h2>${animal.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(animal.name)}</h2>
+      ${animal.exitDate ? `<div class="exit-banner">📤 Sorti du troupeau le ${formatDate(animal.exitDate)} — ${escapeHtml(EXIT_LABELS[animal.exitReason] || animal.exitReason)}${animal.exitPrice ? ` (${animal.exitPrice} €)` : ''}${animal.exitNotes ? `<br><small>${escapeHtml(animal.exitNotes)}</small>` : ''}</div>` : ''}
+
+      <div class="detail-block">
+        <p><strong>ID:</strong> ${id}</p>
+        <p><strong>Sexe:</strong> ${animal.gender === 'F' ? 'Femelle' : 'Mâle'}</p>
+        <p><strong>Race:</strong> ${escapeHtml(animal.breed || 'Non spécifiée')}</p>
+        <p><strong>Naissance:</strong> ${formatDate(animal.birthDate)} (${formatAge(animal.birthDate)})</p>
+        <p><strong>Statut:</strong> ${escapeHtml(animal.status || 'actif')}</p>
+        ${animal.notes ? `<p><strong>Notes:</strong> ${escapeHtml(animal.notes)}</p>` : ''}
       </div>
 
-      <h3>Événements de santé (${health.length})</h3>
-      ${health.length > 0 ? health.map(h => `
-        <div style="background: var(--light); padding: 15px; border-radius: 6px; margin-bottom: 10px;">
-          <strong>${h.description}</strong> - ${h.type}
-          <br><small>${new Date(h.date).toLocaleDateString('fr-FR')}</small>
+      <h3>🧬 Filiation</h3>
+      <div class="pedigree">
+        <div class="pedigree-parents">
+          <div><span class="pedigree-role">Mère</span> ${parentLink(mother, 'Mère')}</div>
+          <div><span class="pedigree-role">Père</span> ${parentLink(father, 'Père')}</div>
         </div>
-      `).join('') : '<p style="color: var(--gray);">Aucun événement de santé</p>'}
+        <div class="pedigree-children">
+          <span class="pedigree-role">Descendants (${children.length})</span>
+          ${children.length
+            ? `<div class="pedigree-list">${children.map(c => `
+                <span class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(c.id)}">
+                  ${c.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(c.name)} <small>${formatDate(c.birthDate)}</small>
+                </span>`).join('')}</div>`
+            : '<span class="pedigree-empty">Aucun descendant enregistré</span>'}
+        </div>
+      </div>
 
-      <h3>Production de lait (${production.length})</h3>
-      ${production.length > 0 ? production.map(p => `
-        <div style="background: var(--light); padding: 15px; border-radius: 6px; margin-bottom: 10px;">
-          <strong>${p.quantity}L</strong> - ${new Date(p.date).toLocaleDateString('fr-FR')}
-          ${p.quality ? `<br><small>${p.quality}</small>` : ''}
-        </div>
-      `).join('') : '<p style="color: var(--gray);">Aucune production enregistrée</p>'}
+      <div class="detail-heading">
+        <h3>⚖️ Croissance (${weights.length} pesée${weights.length > 1 ? 's' : ''})</h3>
+        <button class="btn btn-primary btn-small" data-action="add-weight" data-id="${id}">+ Pesée</button>
+      </div>
+      ${gain !== null ? `<p class="hint">Gain moyen : <strong>${gain} g/jour</strong> depuis la première pesée</p>` : ''}
+      ${weights.length
+        ? Charts.line(weights.map(w => ({ label: formatDate(w.date), value: w.weight })), { unit: ' kg' })
+        : '<p class="empty-message">Aucune pesée enregistrée</p>'}
+      ${weights.length ? `
+        <div class="weight-list">
+          ${weights.slice().reverse().slice(0, 8).map(w => `
+            <div class="weight-row">
+              <span>${formatDate(w.date)}</span>
+              <strong>${w.weight} kg</strong>
+              <button class="btn btn-danger btn-small" data-action="delete-weight" data-id="${escapeHtml(w.id)}" data-animal="${id}">×</button>
+            </div>
+          `).join('')}
+        </div>` : ''}
+
+      <h3>🏥 Santé (${health.length})</h3>
+      ${health.length
+        ? health.map(h => `
+            <div class="detail-item">
+              <strong>${escapeHtml(h.description)}</strong> — ${escapeHtml(h.type)}
+              <br><small>${formatDate(h.date)}${h.cost ? ` · ${h.cost} €` : ''}</small>
+            </div>
+          `).join('')
+        : '<p class="empty-message">Aucun événement de santé</p>'}
+
+      <h3>🥛 Production (${production.length} saisies · ${totalMilk.toFixed(1)} L)</h3>
+      ${production.length
+        ? production.slice(0, 10).map(p => `
+            <div class="detail-item">
+              <strong>${p.quantity} L</strong> — ${formatDate(p.date)}
+              ${p.quality ? `<br><small>${escapeHtml(p.quality)}</small>` : ''}
+            </div>
+          `).join('')
+        : '<p class="empty-message">Aucune production enregistrée</p>'}
+
+      <div class="form-actions">
+        <button class="btn btn-primary" data-action="animal-edit" data-id="${id}">Modifier la fiche</button>
+        ${animal.exitDate
+          ? `<button class="btn btn-secondary" data-action="animal-return" data-id="${id}">Annuler la sortie</button>`
+          : `<button class="btn btn-secondary" data-action="animal-exit" data-id="${id}">Sortie du troupeau</button>`}
+      </div>
     `;
 
-    document.getElementById('detailContent').innerHTML = content;
     this.openModal('detailModal');
   }
 
-  saveAnimal() {
-    const animal = {
-      id: document.getElementById('animalId').value,
-      name: document.getElementById('animalName').value,
-      gender: document.getElementById('animalGender').value,
-      breed: document.getElementById('animalBreed').value,
-      birthDate: document.getElementById('animalBirth').value,
-      weight: parseFloat(document.getElementById('animalWeight').value) || null,
-      status: document.getElementById('animalStatus').value,
-      notes: document.getElementById('animalNotes').value
-    };
-
-    if (this.editingAnimalId) {
-      data.updateAnimal(this.editingAnimalId, animal);
-    } else {
-      data.addAnimal(animal);
-    }
-
-    this.closeAllModals();
-    this.renderAnimals();
-    this.renderDashboard();
+  openAnimalModal() {
+    this.editingAnimalId = null;
+    this.resetForm('animalForm');
+    document.getElementById('animalModalTitle').textContent = 'Ajouter un caprin';
+    this.populateAnimalSelect('animalMother', 'F', { placeholder: 'Inconnue' });
+    this.populateAnimalSelect('animalFather', 'M', { placeholder: 'Inconnu' });
+    this.openModal('animalModal');
   }
 
   editAnimal(animalId) {
     const animal = data.getAnimal(animalId);
+    if (!animal) return;
+
     this.editingAnimalId = animalId;
+    this.resetForm('animalForm');
+    document.getElementById('animalModalTitle').textContent = 'Modifier un caprin';
+
+    this.populateAnimalSelect('animalMother', 'F', { placeholder: 'Inconnue', exclude: animalId });
+    this.populateAnimalSelect('animalFather', 'M', { placeholder: 'Inconnu', exclude: animalId });
 
     document.getElementById('animalId').value = animal.id;
-    document.getElementById('animalName').value = animal.name;
-    document.getElementById('animalGender').value = animal.gender;
-    document.getElementById('animalBreed').value = animal.breed;
-    document.getElementById('animalBirth').value = animal.birthDate;
-    document.getElementById('animalWeight').value = animal.weight || '';
-    document.getElementById('animalStatus').value = animal.status;
+    document.getElementById('animalName').value = animal.name || '';
+    document.getElementById('animalGender').value = animal.gender || '';
+    document.getElementById('animalBreed').value = animal.breed || '';
+    document.getElementById('animalBirth').value = animal.birthDate || '';
+    document.getElementById('animalWeight').value = data.getLatestWeight(animalId)?.weight ?? '';
+    document.getElementById('animalMother').value = animal.motherId || '';
+    document.getElementById('animalFather').value = animal.fatherId || '';
+    document.getElementById('animalStatus').value = animal.status || 'actif';
     document.getElementById('animalNotes').value = animal.notes || '';
 
+    this.closeModal('detailModal');
     this.openModal('animalModal');
   }
 
-  deleteAnimal(animalId) {
-    if (confirm('Êtes-vous sûr de vouloir supprimer ce caprin?')) {
-      data.deleteAnimal(animalId);
-      this.renderAnimals();
-      this.renderDashboard();
-    }
-  }
+  saveAnimal() {
+    const id = document.getElementById('animalId').value.trim();
+    const weightValue = parseFloat(document.getElementById('animalWeight').value);
 
-  // Health
-  renderHealth(typeFilter = '') {
-    const healthList = document.getElementById('healthList');
-    let events = data.health;
-
-    if (typeFilter) {
-      events = events.filter(h => h.type === typeFilter);
-    }
-
-    events.sort((a, b) => new Date(b.date) - new Date(a.date));
-
-    if (events.length === 0) {
-      healthList.innerHTML = '<p class="empty-message">Aucun événement de santé enregistré</p>';
+    if (id !== this.editingAnimalId && data.animalIdExists(id)) {
+      alert(`L'identifiant "${id}" est déjà utilisé par un autre caprin.`);
       return;
     }
 
-    healthList.innerHTML = events.map(event => {
+    const animal = {
+      id,
+      name: document.getElementById('animalName').value.trim(),
+      gender: document.getElementById('animalGender').value,
+      breed: document.getElementById('animalBreed').value.trim(),
+      birthDate: document.getElementById('animalBirth').value,
+      status: document.getElementById('animalStatus').value,
+      motherId: document.getElementById('animalMother').value || null,
+      fatherId: document.getElementById('animalFather').value || null,
+      notes: document.getElementById('animalNotes').value.trim()
+    };
+
+    if (this.editingAnimalId) {
+      data.updateAnimal(this.editingAnimalId, animal);
+      // Une nouvelle valeur de poids devient une pesée du jour
+      const current = data.getLatestWeight(id);
+      if (weightValue > 0 && (!current || current.weight !== weightValue)) {
+        data.addWeight({ animalId: id, date: toISODate(today()), weight: weightValue });
+      }
+    } else {
+      data.addAnimal(animal);
+      if (weightValue > 0) {
+        data.addWeight({ animalId: id, date: animal.birthDate || toISODate(today()), weight: weightValue });
+      }
+    }
+
+    this.editingAnimalId = null;
+    this.closeAllModals();
+    this.refresh();
+  }
+
+  deleteAnimal(animalId) {
+    const animal = data.getAnimal(animalId);
+    if (!animal) return;
+
+    const children = data.getChildren(animalId).length;
+    const warning = children
+      ? `\n\n${children} descendant(s) perdront le lien vers ce parent.`
+      : '';
+
+    if (confirm(`Supprimer définitivement ${animal.name} et ses pesées ?${warning}\n\nPour un animal vendu ou mort, préférez "Sortie du troupeau" qui conserve l'historique.`)) {
+      data.deleteAnimal(animalId);
+      this.closeAllModals();
+      this.refresh();
+    }
+  }
+
+  // ---------- Sortie du troupeau ----------
+  openExitModal(animalId) {
+    const animal = data.getAnimal(animalId);
+    if (!animal) return;
+
+    this.exitingAnimalId = animalId;
+    this.resetForm('exitForm');
+    document.getElementById('exitAnimalName').textContent = `${animal.name} (${animal.id})`;
+    this.setToday('exitDate');
+    document.getElementById('exitPriceField').style.display = 'none';
+    this.closeModal('detailModal');
+    this.openModal('exitModal');
+  }
+
+  saveExit() {
+    data.recordExit(this.exitingAnimalId, {
+      date: document.getElementById('exitDate').value,
+      reason: document.getElementById('exitReason').value,
+      price: parseFloat(document.getElementById('exitPrice').value) || null,
+      notes: document.getElementById('exitNotes').value.trim()
+    });
+
+    this.exitingAnimalId = null;
+    this.closeAllModals();
+    this.refresh();
+  }
+
+  cancelExit(animalId) {
+    const animal = data.getAnimal(animalId);
+    if (!animal) return;
+
+    if (confirm(`Réintégrer ${animal.name} dans le troupeau ?`)) {
+      data.cancelExit(animalId);
+      this.closeAllModals();
+      this.refresh();
+    }
+  }
+
+  // ---------- Pesées ----------
+  openWeightModal(animalId) {
+    const animal = data.getAnimal(animalId);
+    if (!animal) return;
+
+    this.weighingAnimalId = animalId;
+    this.resetForm('weightForm');
+    document.getElementById('weightAnimalName').textContent = `${animal.name} (${animal.id})`;
+    this.setToday('weightDate');
+    this.openModal('weightModal');
+  }
+
+  saveWeight() {
+    const animalId = this.weighingAnimalId;
+    data.addWeight({
+      animalId,
+      date: document.getElementById('weightDate').value,
+      weight: parseFloat(document.getElementById('weightValue').value)
+    });
+
+    this.closeModal('weightModal');
+    this.showAnimalDetail(animalId);
+    this.refresh();
+  }
+
+  deleteWeight(weightId, animalId) {
+    data.deleteWeight(weightId);
+    this.showAnimalDetail(animalId);
+    this.refresh();
+  }
+
+  // ---------- Santé ----------
+  renderHealth(typeFilter = '') {
+    const list = document.getElementById('healthList');
+    let events = [...data.health];
+
+    if (typeFilter) events = events.filter(h => h.type === typeFilter);
+    events.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+    if (!events.length) {
+      list.innerHTML = '<p class="empty-message">Aucun événement de santé enregistré</p>';
+      return;
+    }
+
+    list.innerHTML = events.map(event => {
       const animal = data.getAnimal(event.animalId);
       return `
-        <div class="health-item ${event.type}">
+        <div class="health-item ${escapeHtml(event.type)}">
           <div class="health-header">
-            <span class="health-type">${event.type.toUpperCase()}</span>
-            <span class="health-date">${new Date(event.date).toLocaleDateString('fr-FR')}</span>
+            <span class="health-type">${escapeHtml(event.type.toUpperCase())}</span>
+            <span class="health-date">${formatDate(event.date)}</span>
           </div>
-          <div class="health-description">${event.description}</div>
-          <div class="health-animal">${animal?.name || 'Inconnu'}</div>
+          <div class="health-description">${escapeHtml(event.description)}</div>
+          <div class="health-animal">${escapeHtml(animal?.name || 'Inconnu')}</div>
           ${event.cost ? `<small style="color: var(--warning);">Coût: ${event.cost}€</small>` : ''}
-          <button class="btn btn-danger btn-small" style="margin-top: 10px;" onclick="app.deleteHealthEvent('${event.id}')">Supprimer</button>
+          <div class="item-actions">
+            <button class="btn btn-danger btn-small" data-action="delete-health" data-id="${escapeHtml(event.id)}">Supprimer</button>
+          </div>
         </div>
       `;
     }).join('');
   }
 
   saveHealth() {
-    const event = {
+    data.addHealthEvent({
       animalId: document.getElementById('healthAnimal').value,
       type: document.getElementById('healthType').value,
-      description: document.getElementById('healthDescription').value,
+      description: document.getElementById('healthDescription').value.trim(),
       date: document.getElementById('healthDate').value,
       cost: parseFloat(document.getElementById('healthCost').value) || 0,
-      notes: document.getElementById('healthNotes').value
-    };
+      notes: document.getElementById('healthNotes').value.trim()
+    });
 
-    data.addHealthEvent(event);
     this.closeAllModals();
-    this.renderHealth();
-    this.renderDashboard();
+    this.refresh();
   }
 
   deleteHealthEvent(eventId) {
     if (confirm('Supprimer cet événement?')) {
       data.deleteHealthEvent(eventId);
-      this.renderHealth();
-      this.renderDashboard();
+      this.refresh();
     }
   }
 
-  // Production
+  // ---------- Production ----------
   renderProduction() {
-    const productionList = document.getElementById('productionList');
+    const list = document.getElementById('productionList');
 
-    // Statistiques
-    const totalLitres = data.production.reduce((sum, p) => sum + parseFloat(p.quantity || 0), 0);
-    const avgProduction = data.production.length > 0 ? (totalLitres / data.production.length).toFixed(1) : 0;
+    const total = data.production.reduce((sum, p) => sum + parseFloat(p.quantity || 0), 0);
+    const days = new Set(data.production.map(p => p.date)).size;
 
-    document.getElementById('totalLitres').textContent = totalLitres.toFixed(1) + 'L';
-    document.getElementById('averageProduction').textContent = avgProduction + 'L';
+    document.getElementById('totalLitres').textContent = total.toFixed(1) + 'L';
+    document.getElementById('averageProduction').textContent =
+      (days ? (total / days).toFixed(1) : '0') + 'L';
 
-    if (data.production.length === 0) {
-      productionList.innerHTML = '<p class="empty-message">Aucune production enregistrée</p>';
+    document.getElementById('productionChart').innerHTML =
+      Charts.bars(data.getMonthlyProduction(12).map(m => ({ label: m.label, value: m.total })), { unit: 'L' });
+    document.getElementById('topProducers').innerHTML =
+      Charts.ranking(data.getTopProducers(5, 30));
+
+    if (!data.production.length) {
+      list.innerHTML = '<p class="empty-message">Aucune production enregistrée</p>';
       return;
     }
 
-    const productions = data.production
-      .sort((a, b) => new Date(b.date) - new Date(a.date));
+    const productions = [...data.production]
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      .slice(0, 60);
 
-    productionList.innerHTML = productions.map(prod => {
+    list.innerHTML = productions.map(prod => {
       const animal = data.getAnimal(prod.animalId);
       return `
         <div class="production-item">
           <div class="production-info">
-            <div class="production-animal">${animal?.name || 'Inconnu'}</div>
-            <div class="production-date">${new Date(prod.date).toLocaleDateString('fr-FR')}</div>
-            ${prod.quality ? `<small style="color: var(--gray);">${prod.quality}</small>` : ''}
+            <div class="production-animal">${escapeHtml(animal?.name || 'Inconnu')}</div>
+            <div class="production-date">${formatDate(prod.date)}</div>
+            ${prod.quality ? `<small style="color: var(--gray);">${escapeHtml(prod.quality)}</small>` : ''}
           </div>
           <div class="production-quantity">${prod.quantity}L</div>
-          <button class="btn btn-danger btn-small" onclick="app.deleteProduction('${prod.id}')">Supprimer</button>
+          <button class="btn btn-danger btn-small" data-action="delete-production" data-id="${escapeHtml(prod.id)}">Supprimer</button>
         </div>
       `;
     }).join('');
   }
 
   saveProduction() {
-    const prod = {
+    data.addProduction({
       animalId: document.getElementById('productionAnimal').value,
       date: document.getElementById('productionDate').value,
       quantity: parseFloat(document.getElementById('productionQuantity').value),
-      quality: document.getElementById('productionQuality').value
-    };
+      quality: document.getElementById('productionQuality').value.trim()
+    });
 
-    data.addProduction(prod);
     this.closeAllModals();
-    this.renderProduction();
-    this.renderDashboard();
+    this.refresh();
   }
 
   deleteProduction(prodId) {
     if (confirm('Supprimer cette production?')) {
       data.deleteProduction(prodId);
-      this.renderProduction();
-      this.renderDashboard();
+      this.refresh();
     }
   }
 
-  // Reproduction
-  renderReproduction() {
-    const reproList = document.getElementById('reproductionList');
+  // ---------- Traite rapide ----------
+  openQuickMilk() {
+    this.setToday('quickMilkDate');
+    this.renderQuickMilkList();
+    this.openModal('quickMilkModal');
+  }
 
-    if (data.reproduction.length === 0) {
-      reproList.innerHTML = '<p class="empty-message">Aucun événement de reproduction enregistré</p>';
+  renderQuickMilkList() {
+    const container = document.getElementById('quickMilkList');
+    const date = document.getElementById('quickMilkDate').value;
+    // On écarte les jeunes femelles, sauf si une traite a déjà été saisie pour elles
+    const females = data.getActiveAnimals()
+      .filter(a => a.gender === 'F')
+      .filter(a => calculateAge(a.birthDate) >= 1 || data.getProductionByAnimal(a.id).length)
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+    if (!females.length) {
+      container.innerHTML = '<p class="empty-message">Aucune femelle en âge de produire au troupeau</p>';
+      this.updateQuickMilkTotal();
       return;
     }
 
-    const events = data.reproduction
-      .sort((a, b) => new Date(b.date) - new Date(a.date));
+    const existing = data.getProductionOn(date);
 
-    reproList.innerHTML = events.map(event => {
+    container.innerHTML = females.map(animal => {
+      const saved = existing.find(p => p.animalId === animal.id);
+      const previous = data.getProductionByAnimal(animal.id).find(p => p.date !== date);
+
+      return `
+        <div class="quick-milk-row">
+          <div class="quick-milk-animal">
+            <strong>${escapeHtml(animal.name)}</strong>
+            <small>${previous ? `dernière traite : ${previous.quantity} L` : 'aucune traite enregistrée'}</small>
+          </div>
+          <div class="quick-milk-input">
+            <input type="number" step="0.1" min="0" placeholder="0"
+                   data-animal-id="${escapeHtml(animal.id)}"
+                   value="${saved ? saved.quantity : ''}">
+            <span>L</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    this.updateQuickMilkTotal();
+  }
+
+  updateQuickMilkTotal() {
+    const inputs = document.querySelectorAll('#quickMilkList input[data-animal-id]');
+    let total = 0;
+    inputs.forEach(input => { total += parseFloat(input.value) || 0; });
+    document.getElementById('quickMilkTotal').textContent = Math.round(total * 10) / 10;
+  }
+
+  saveQuickMilk() {
+    const date = document.getElementById('quickMilkDate').value;
+    const entries = [...document.querySelectorAll('#quickMilkList input[data-animal-id]')]
+      .map(input => ({
+        animalId: input.dataset.animalId,
+        quantity: parseFloat(input.value) || 0
+      }))
+      .filter(entry => entry.quantity > 0);
+
+    if (!entries.length) {
+      alert('Saisissez au moins une quantité.');
+      return;
+    }
+
+    data.addProductionBatch(date, entries);
+    this.closeAllModals();
+    this.refresh();
+  }
+
+  // ---------- Reproduction ----------
+  renderReproduction() {
+    const list = document.getElementById('reproductionList');
+
+    if (!data.reproduction.length) {
+      list.innerHTML = '<p class="empty-message">Aucun événement de reproduction enregistré</p>';
+      return;
+    }
+
+    const events = [...data.reproduction].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+    list.innerHTML = events.map(event => {
       const female = data.getAnimal(event.femaleId);
       const male = event.maleId ? data.getAnimal(event.maleId) : null;
+      const kids = (event.kidIds || []).map(id => data.getAnimal(id)).filter(Boolean);
 
       return `
         <div class="repro-item">
           <div class="repro-header">
-            <span class="repro-type">${event.type.toUpperCase()}</span>
-            <span class="repro-date">${new Date(event.date).toLocaleDateString('fr-FR')}</span>
+            <span class="repro-type">${escapeHtml(event.type.toUpperCase())}</span>
+            <span class="repro-date">${formatDate(event.date)}</span>
           </div>
           <div class="repro-details">
-            <strong>Femelle:</strong> ${female?.name || 'Inconnu'}
-            ${male ? `<br><strong>Mâle:</strong> ${male.name}` : ''}
-            ${event.numberOfKids ? `<br><strong>Chevreaux:</strong> ${event.numberOfKids}` : ''}
+            <strong>Femelle:</strong> ${escapeHtml(female?.name || 'Inconnu')}
+            ${male ? `<br><strong>Mâle:</strong> ${escapeHtml(male.name)}` : ''}
+            ${event.type === 'accouplement' ? `<br><small style="color: var(--gray);">Mise bas prévue le ${formatDate(toISODate(addDays(parseDate(event.date), GESTATION_DAYS)))}</small>` : ''}
+            ${kids.length ? `<br><strong>Chevreaux:</strong> ${kids.map(k => `
+              <span class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(k.id)}">${k.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(k.name)}</span>
+            `).join(' ')}` : ''}
           </div>
-          ${event.notes ? `<small style="color: var(--gray);">${event.notes}</small>` : ''}
-          <button class="btn btn-danger btn-small" style="margin-top: 10px;" onclick="app.deleteReproduction('${event.id}')">Supprimer</button>
+          ${event.notes ? `<small style="color: var(--gray);">${escapeHtml(event.notes)}</small>` : ''}
+          <div class="item-actions">
+            <button class="btn btn-danger btn-small" data-action="delete-repro" data-id="${escapeHtml(event.id)}">Supprimer</button>
+          </div>
         </div>
       `;
     }).join('');
   }
 
+  updateReproFields(type) {
+    const maleField = document.getElementById('maleField');
+    const kidsSection = document.getElementById('kidsSection');
+
+    // Le mâle sert à la saillie, et à la filiation lors de la mise bas
+    maleField.style.display = ['accouplement', 'mise-bas'].includes(type) ? 'block' : 'none';
+    kidsSection.style.display = type === 'mise-bas' ? 'block' : 'none';
+
+    if (type === 'mise-bas') {
+      this.onRepoFemaleChange();
+      if (!document.querySelectorAll('.kid-row').length) this.addKidRow();
+    } else {
+      document.getElementById('kidsContainer').innerHTML = '';
+      document.getElementById('maleHint').textContent = '';
+    }
+  }
+
+  // Sur une mise bas, on retrouve le père via le dernier accouplement de la femelle
+  onRepoFemaleChange() {
+    if (document.getElementById('reproType').value !== 'mise-bas') return;
+
+    const femaleId = document.getElementById('reproFemale').value;
+    const date = document.getElementById('reproDate').value;
+    const hint = document.getElementById('maleHint');
+    if (!femaleId) { hint.textContent = ''; return; }
+
+    const mating = data.getLastMating(femaleId, date);
+    if (mating && mating.maleId) {
+      document.getElementById('reproMale').value = mating.maleId;
+      const male = data.getAnimal(mating.maleId);
+      hint.textContent = male
+        ? `Proposé d'après l'accouplement du ${formatDate(mating.date)} avec ${male.name}`
+        : '';
+    } else {
+      hint.textContent = 'Aucun accouplement enregistré pour cette femelle';
+    }
+
+    this.refreshKidIds();
+  }
+
+  addKidRow() {
+    const container = document.getElementById('kidsContainer');
+    const row = document.createElement('div');
+    row.className = 'kid-row';
+    row.innerHTML = `
+      <input type="text" class="kid-id" placeholder="ID">
+      <input type="text" class="kid-name" placeholder="Nom">
+      <select class="kid-gender">
+        <option value="F">Femelle</option>
+        <option value="M">Mâle</option>
+      </select>
+      <input type="number" class="kid-weight" step="0.1" min="0" placeholder="kg">
+      <button type="button" class="btn btn-danger btn-small" data-action="remove-kid">×</button>
+    `;
+    container.appendChild(row);
+    this.refreshKidIds();
+  }
+
+  // Propose des identifiants dérivés de la mère pour les lignes encore vides
+  refreshKidIds() {
+    const motherId = document.getElementById('reproFemale').value;
+    const date = document.getElementById('reproDate').value;
+    if (!motherId) return;
+
+    const used = [];
+    document.querySelectorAll('.kid-row').forEach(row => {
+      const input = row.querySelector('.kid-id');
+
+      // Un identifiant saisi à la main n'est jamais écrasé
+      if (input.value && !input.dataset.auto) {
+        used.push(input.value);
+        return;
+      }
+
+      const candidate = data.generateKidId(motherId, date, used);
+      used.push(candidate);
+      input.value = candidate;
+      input.dataset.auto = 'true';
+    });
+  }
+
   saveReproduction() {
+    const type = document.getElementById('reproType').value;
+    const femaleId = document.getElementById('reproFemale').value;
+    const maleId = document.getElementById('reproMale').value || null;
+    const date = document.getElementById('reproDate').value;
+
     const event = {
-      type: document.getElementById('reproType').value,
-      femaleId: document.getElementById('reproFemale').value,
-      maleId: document.getElementById('reproMale').value || null,
-      date: document.getElementById('reproDate').value,
-      numberOfKids: parseInt(document.getElementById('numberOfKids').value) || null,
-      notes: document.getElementById('reproNotes').value
+      type,
+      femaleId,
+      maleId: ['accouplement', 'mise-bas'].includes(type) ? maleId : null,
+      date,
+      notes: document.getElementById('reproNotes').value.trim(),
+      kidIds: []
     };
+
+    if (type === 'mise-bas') {
+      const rows = [...document.querySelectorAll('.kid-row')];
+      const kids = rows.map(row => ({
+        id: row.querySelector('.kid-id').value.trim(),
+        name: row.querySelector('.kid-name').value.trim(),
+        gender: row.querySelector('.kid-gender').value,
+        weight: parseFloat(row.querySelector('.kid-weight').value) || null
+      })).filter(kid => kid.name || kid.id);
+
+      const duplicate = kids.find(kid => data.animalIdExists(kid.id));
+      if (duplicate) {
+        alert(`L'identifiant "${duplicate.id}" est déjà utilisé. Modifiez-le avant d'enregistrer.`);
+        return;
+      }
+      if (new Set(kids.map(k => k.id)).size !== kids.length) {
+        alert('Deux chevreaux ont le même identifiant.');
+        return;
+      }
+      const unnamed = kids.find(kid => !kid.name);
+      if (unnamed) {
+        alert('Donnez un nom à chaque chevreau (ou supprimez la ligne vide).');
+        return;
+      }
+
+      kids.forEach(kid => {
+        data.addAnimal({
+          id: kid.id,
+          name: kid.name,
+          gender: kid.gender,
+          breed: data.getAnimal(femaleId)?.breed || '',
+          birthDate: date,
+          status: 'actif',
+          motherId: femaleId,
+          fatherId: maleId,
+          notes: ''
+        });
+        if (kid.weight) {
+          data.addWeight({ animalId: kid.id, date, weight: kid.weight });
+        }
+        event.kidIds.push(kid.id);
+      });
+    }
 
     data.addReproductionEvent(event);
     this.closeAllModals();
-    this.renderReproduction();
-    this.renderDashboard();
+    this.refresh();
   }
 
   deleteReproduction(eventId) {
-    if (confirm('Supprimer cet événement?')) {
+    if (confirm('Supprimer cet événement? Les fiches des chevreaux déjà créées sont conservées.')) {
       data.deleteReproductionEvent(eventId);
-      this.renderReproduction();
-      this.renderDashboard();
+      this.refresh();
     }
   }
 
-  updateReproFields(type) {
-    const maleField = document.getElementById('maleField');
-    const kidsField = document.getElementById('numberOfKidsField');
-
-    if (type === 'accouplement') {
-      maleField.style.display = 'block';
-      kidsField.style.display = 'none';
-    } else if (type === 'mise-bas') {
-      maleField.style.display = 'none';
-      kidsField.style.display = 'block';
-    } else {
-      maleField.style.display = 'none';
-      kidsField.style.display = 'none';
-    }
-  }
-
-  // Utilities
-  calculateAge(birthDate) {
-    const today = new Date();
-    const birth = new Date(birthDate);
-    let age = today.getFullYear() - birth.getFullYear();
-    const monthDiff = today.getMonth() - birth.getMonth();
-
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
-      age--;
-    }
-
-    return age;
-  }
-
-  populateAnimalSelect(selectId, gender = null) {
+  // ---------- Utilitaires ----------
+  populateAnimalSelect(selectId, gender = null, { placeholder = 'Sélectionner un caprin', exclude = null } = {}) {
     const select = document.getElementById(selectId);
-    select.innerHTML = '<option value="">Sélectionner un caprin</option>';
+    select.innerHTML = `<option value="">${placeholder}</option>`;
 
-    let animals = data.animals;
-    if (gender) {
-      animals = animals.filter(a => a.gender === gender);
-    }
+    data.getActiveAnimals()
+      .filter(a => !gender || a.gender === gender)
+      .filter(a => a.id !== exclude)
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+      .forEach(animal => {
+        const option = document.createElement('option');
+        option.value = animal.id;
+        option.textContent = `${animal.name} (${animal.id})`;
+        select.appendChild(option);
+      });
+  }
 
-    animals.forEach(animal => {
-      const option = document.createElement('option');
-      option.value = animal.id;
-      option.textContent = `${animal.name} (${animal.id})`;
-      select.appendChild(option);
-    });
+  setToday(inputId) {
+    document.getElementById(inputId).value = toISODate(today());
+  }
+
+  resetForm(formId) {
+    document.getElementById(formId).reset();
   }
 
   openModal(modalId) {
     document.getElementById(modalId).classList.add('active');
   }
 
+  closeModal(modalId) {
+    document.getElementById(modalId).classList.remove('active');
+  }
+
   closeAllModals() {
-    document.querySelectorAll('.modal').forEach(modal => {
-      modal.classList.remove('active');
-    });
-    document.getElementById('animalForm').reset();
-    document.getElementById('healthForm').reset();
-    document.getElementById('productionForm').reset();
-    document.getElementById('reproductionForm').reset();
+    document.querySelectorAll('.modal').forEach(modal => modal.classList.remove('active'));
   }
 }
 
-// Close modal helper function
+// Âge lisible: en mois pour les chevreaux, en années ensuite
+function formatAge(birthDate) {
+  const years = calculateAge(birthDate);
+  if (!birthDate) return '—';
+  if (years < 1) {
+    const months = Math.max(0, Math.round(years * 12));
+    return `${months} mois`;
+  }
+  const whole = Math.floor(years);
+  return `${whole} an${whole > 1 ? 's' : ''}`;
+}
+
+// Fermeture depuis les boutons "Annuler" du HTML
 function closeModal(modalId) {
   document.getElementById(modalId).classList.remove('active');
 }

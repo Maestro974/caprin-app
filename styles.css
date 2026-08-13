@@ -614,3 +614,629 @@ body {
     align-items: flex-start;
   }
 }
+
+/* ===== Barre d'outils & en-têtes ===== */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 15px;
+  align-items: center;
+  margin-bottom: 25px;
+}
+
+.toolbar .search-box,
+.toolbar .filter-box {
+  margin-bottom: 0;
+}
+
+.toolbar .search-box {
+  flex: 1;
+  min-width: 220px;
+}
+
+.header-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.section-title {
+  color: var(--primary);
+  margin-bottom: 20px;
+}
+
+.hint {
+  color: var(--gray);
+  font-size: 0.9em;
+  margin-bottom: 15px;
+}
+
+.modal-subject {
+  font-size: 1.1em;
+  font-weight: bold;
+  color: var(--primary);
+  margin-bottom: 15px;
+}
+
+.modal-wide {
+  max-width: 720px;
+}
+
+.item-actions {
+  margin-top: 12px;
+}
+
+.event-emoji {
+  font-size: 1.2em;
+  margin-right: 10px;
+}
+
+/* ===== Badge de navigation ===== */
+/* `display` d'auteur l'emporte sur l'attribut hidden: on le rétablit */
+.nav-badge[hidden] {
+  display: none;
+}
+
+.nav-badge {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 6px;
+  margin-left: 4px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: white;
+  font-size: 0.8em;
+  font-weight: bold;
+}
+
+/* ===== Alerte dashboard ===== */
+.alert {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  background: white;
+  border-left: 4px solid var(--warning);
+  padding: 18px 22px;
+  border-radius: 12px;
+  margin-bottom: 30px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  transition: all 0.3s;
+}
+
+.alert:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(245, 158, 11, 0.15);
+}
+
+.alert-icon {
+  font-size: 1.8em;
+}
+
+.alert-detail {
+  color: var(--gray);
+  font-size: 0.9em;
+  margin-top: 4px;
+}
+
+.alert-arrow {
+  margin-left: auto;
+  color: var(--warning);
+  font-size: 1.4em;
+}
+
+/* ===== Rappels ===== */
+.reminders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.reminder-item {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  background: white;
+  padding: 20px;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  border-left: 4px solid var(--border);
+}
+
+.reminder-item.late {
+  border-left-color: var(--danger);
+}
+
+.reminder-item.today {
+  border-left-color: var(--warning);
+}
+
+.reminder-item.soon {
+  border-left-color: var(--secondary);
+}
+
+.reminder-item.later {
+  border-left-color: var(--success);
+}
+
+.reminder-icon {
+  font-size: 1.8em;
+  line-height: 1;
+}
+
+.reminder-body {
+  flex: 1;
+}
+
+.reminder-title {
+  font-weight: bold;
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+
+.reminder-animal {
+  display: inline-block;
+  color: var(--secondary);
+  font-weight: 500;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
+.reminder-animal:hover {
+  text-decoration: underline;
+}
+
+.reminder-detail {
+  color: var(--gray);
+  font-size: 0.9em;
+}
+
+.reminder-side {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.reminder-date {
+  font-weight: bold;
+}
+
+.reminder-days {
+  font-size: 0.9em;
+  color: var(--gray);
+}
+
+.reminder-item.late .reminder-days {
+  color: var(--danger);
+  font-weight: bold;
+}
+
+/* ===== Sorties du troupeau ===== */
+.animal-card.exited {
+  opacity: 0.75;
+  border-top-color: var(--gray);
+}
+
+.exit-badge {
+  display: inline-block;
+  background: var(--light);
+  color: var(--gray);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.8em;
+  margin-bottom: 12px;
+}
+
+.exit-banner {
+  background: #fef2f2;
+  border-left: 4px solid var(--danger);
+  color: #991b1b;
+  padding: 15px;
+  border-radius: 6px;
+  margin-bottom: 20px;
+}
+
+/* ===== Fiche détaillée ===== */
+.detail-block {
+  background: var(--light);
+  padding: 20px;
+  border-radius: 6px;
+  margin-bottom: 20px;
+}
+
+.detail-block p {
+  margin-bottom: 6px;
+}
+
+.detail-item {
+  background: var(--light);
+  padding: 15px;
+  border-radius: 6px;
+  margin-bottom: 10px;
+}
+
+.detail-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin: 25px 0 10px;
+}
+
+.detail-heading h3 {
+  margin: 0;
+}
+
+#detailContent h3 {
+  margin: 25px 0 12px;
+  color: var(--primary);
+}
+
+/* ===== Filiation ===== */
+.pedigree {
+  background: var(--light);
+  border-radius: 6px;
+  padding: 20px;
+  margin-bottom: 10px;
+}
+
+.pedigree-parents {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+  margin-bottom: 18px;
+}
+
+.pedigree-role {
+  display: block;
+  color: var(--gray);
+  font-size: 0.85em;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-bottom: 6px;
+}
+
+.pedigree-link {
+  display: inline-block;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  color: var(--primary);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.pedigree-link:hover {
+  border-color: var(--primary);
+  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.15);
+}
+
+.pedigree-link small {
+  color: var(--gray);
+  font-weight: normal;
+}
+
+.pedigree-empty {
+  color: var(--gray);
+  font-style: italic;
+}
+
+.pedigree-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ===== Pesées ===== */
+.weight-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.weight-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--light);
+  border-radius: 6px;
+  padding: 10px 15px;
+}
+
+.weight-row span {
+  color: var(--gray);
+  flex: 1;
+}
+
+/* ===== Traite rapide ===== */
+.quick-milk-list {
+  max-height: 45vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 15px;
+}
+
+.quick-milk-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--border);
+}
+
+.quick-milk-row:last-child {
+  border-bottom: none;
+}
+
+.quick-milk-animal {
+  display: flex;
+  flex-direction: column;
+}
+
+.quick-milk-animal small {
+  color: var(--gray);
+  font-size: 0.8em;
+}
+
+.quick-milk-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quick-milk-input input {
+  width: 90px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 1.1em;
+  text-align: right;
+}
+
+.quick-milk-total {
+  text-align: right;
+  font-size: 1.1em;
+  color: var(--gray);
+}
+
+.quick-milk-total strong {
+  color: var(--secondary);
+  font-size: 1.3em;
+}
+
+/* ===== Chevreaux (mise bas) ===== */
+.kids-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.kids-header label {
+  font-weight: 500;
+}
+
+.kids-container {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.kid-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.9fr 0.6fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.kid-row input,
+.kid-row select {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.9em;
+  font-family: inherit;
+  min-width: 0;
+}
+
+/* ===== Graphiques ===== */
+.chart {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart-bar {
+  fill: var(--primary);
+  transition: fill 0.2s;
+}
+
+.chart-bar:hover {
+  fill: var(--primary-dark);
+}
+
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.chart-axis {
+  fill: var(--gray);
+  font-size: 11px;
+  text-anchor: end;
+}
+
+.chart-label {
+  fill: var(--gray);
+  font-size: 12px;
+  text-anchor: middle;
+}
+
+.chart-value {
+  fill: var(--primary-dark);
+  font-size: 11px;
+  font-weight: bold;
+  text-anchor: middle;
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--secondary);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.chart-area {
+  fill: var(--secondary);
+  opacity: 0.12;
+}
+
+.chart-dot {
+  fill: white;
+  stroke: var(--secondary);
+  stroke-width: 2.5;
+}
+
+/* ===== Classement ===== */
+.ranking {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ranking-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ranking-rank {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--light);
+  color: var(--gray);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85em;
+  font-weight: bold;
+  flex-shrink: 0;
+}
+
+.ranking-row:first-child .ranking-rank {
+  background: var(--primary);
+  color: white;
+}
+
+.ranking-name {
+  width: 130px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ranking-bar {
+  flex: 1;
+  height: 10px;
+  background: var(--light);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.ranking-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--secondary), var(--primary));
+  border-radius: 5px;
+}
+
+.ranking-value {
+  width: 60px;
+  text-align: right;
+  font-weight: bold;
+  color: var(--secondary);
+}
+
+/* ===== Responsive (nouveaux blocs) ===== */
+@media (max-width: 900px) {
+  /* La hauteur fixe de la barre coupait les boutons passés à la ligne */
+  .nav-container {
+    height: auto;
+    min-height: 70px;
+    flex-wrap: wrap;
+    padding: 12px 20px;
+    gap: 12px;
+  }
+
+  .nav-menu {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 768px) {
+  .stat-value {
+    font-size: 1.9em;
+  }
+
+  .page-header h1 {
+    font-size: 1.6em;
+  }
+
+  .reminder-item {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .reminder-side {
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .pedigree-parents {
+    grid-template-columns: 1fr;
+  }
+
+  .kid-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .kid-row button {
+    grid-column: 1 / -1;
+  }
+
+  .animal-actions {
+    flex-wrap: wrap;
+  }
+
+  .header-actions {
+    width: 100%;
+  }
+
+  .header-actions .btn {
+    flex: 1;
+  }
+
+  .ranking-name {
+    width: 90px;
+  }
+
+  .quick-milk-list {
+    max-height: 55vh;
+  }
+}

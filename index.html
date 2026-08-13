@@ -17,6 +17,7 @@
         </div>
         <ul class="nav-menu">
           <li><button class="nav-btn active" data-page="dashboard">📊 Dashboard</button></li>
+          <li><button class="nav-btn" data-page="reminders">📅 Rappels <span id="navReminderBadge" class="nav-badge" hidden>0</span></button></li>
           <li><button class="nav-btn" data-page="animals">🐐 Mes Caprins</button></li>
           <li><button class="nav-btn" data-page="health">🏥 Santé</button></li>
           <li><button class="nav-btn" data-page="production">🥛 Production</button></li>
@@ -33,6 +34,8 @@
           <h1>📊 Dashboard</h1>
           <p>Résumé de votre élevage</p>
         </div>
+
+        <div id="reminderAlert"></div>
 
         <div class="dashboard-grid">
           <div class="stat-card">
@@ -72,12 +75,41 @@
           </div>
         </div>
 
+        <div class="dashboard-section" style="margin-bottom: 30px;">
+          <h2>Production des 12 derniers mois</h2>
+          <div id="dashboardChart"></div>
+        </div>
+
         <div class="dashboard-section">
           <h2>Derniers événements</h2>
           <div id="recentEvents" class="events-list">
             <p class="empty-message">Aucun événement pour le moment</p>
           </div>
         </div>
+      </section>
+
+      <!-- Reminders Page -->
+      <section id="reminders" class="page">
+        <div class="page-header">
+          <div>
+            <h1>📅 Rappels</h1>
+            <p>Échéances calculées à partir des accouplements et des vaccinations</p>
+          </div>
+          <button class="btn btn-secondary" id="restoreRemindersBtn">Réafficher les rappels ignorés</button>
+        </div>
+
+        <div class="filter-box">
+          <select id="reminderFilter">
+            <option value="">Toutes les échéances</option>
+            <option value="urgent">En retard ou sous 7 jours</option>
+            <option value="mise-bas">Mises bas</option>
+            <option value="diagnostic">Diagnostics de gestation</option>
+            <option value="tarissement">Tarissements</option>
+            <option value="vaccination">Vaccinations</option>
+          </select>
+        </div>
+
+        <div id="remindersList" class="reminders-list"></div>
       </section>
 
       <!-- Animals Page -->
@@ -87,8 +119,17 @@
           <button class="btn btn-primary" id="addAnimalBtn">+ Ajouter un caprin</button>
         </div>
 
-        <div class="search-box">
-          <input type="text" id="searchAnimals" placeholder="Rechercher par nom ou ID...">
+        <div class="toolbar">
+          <div class="search-box">
+            <input type="text" id="searchAnimals" placeholder="Rechercher par nom ou ID...">
+          </div>
+          <div class="filter-box">
+            <select id="animalFilter">
+              <option value="actifs">Présents au troupeau</option>
+              <option value="sortis">Sortis du troupeau</option>
+              <option value="tous">Tous</option>
+            </select>
+          </div>
         </div>
 
         <div id="animalsList" class="animals-grid">
@@ -122,7 +163,10 @@
       <section id="production" class="page">
         <div class="page-header">
           <h1>🥛 Production de Lait</h1>
-          <button class="btn btn-primary" id="addProductionBtn">+ Ajouter une production</button>
+          <div class="header-actions">
+            <button class="btn btn-primary" id="quickMilkBtn">⚡ Traite du jour</button>
+            <button class="btn btn-secondary" id="addProductionBtn">+ Saisie individuelle</button>
+          </div>
         </div>
 
         <div class="production-stats">
@@ -136,6 +180,17 @@
           </div>
         </div>
 
+        <div class="dashboard-section" style="margin-bottom: 30px;">
+          <h2>Production par mois</h2>
+          <div id="productionChart"></div>
+        </div>
+
+        <div class="dashboard-section" style="margin-bottom: 30px;">
+          <h2>Meilleures laitières (30 derniers jours)</h2>
+          <div id="topProducers"></div>
+        </div>
+
+        <h2 class="section-title">Historique des saisies</h2>
         <div id="productionList" class="production-list">
           <p class="empty-message">Aucune production enregistrée</p>
         </div>
@@ -158,7 +213,7 @@
     <div id="animalModal" class="modal">
       <div class="modal-content">
         <span class="close">&times;</span>
-        <h2>Ajouter/Modifier un caprin</h2>
+        <h2 id="animalModalTitle">Ajouter un caprin</h2>
         <form id="animalForm">
           <div class="form-group">
             <label>ID/Numéro du caprin *</label>
@@ -189,7 +244,17 @@
             </div>
             <div class="form-group">
               <label>Poids (kg)</label>
-              <input type="number" id="animalWeight" step="0.1">
+              <input type="number" id="animalWeight" step="0.1" min="0">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Mère</label>
+              <select id="animalMother"></select>
+            </div>
+            <div class="form-group">
+              <label>Père</label>
+              <select id="animalFather"></select>
             </div>
           </div>
           <div class="form-group">
@@ -242,7 +307,7 @@
             </div>
             <div class="form-group">
               <label>Coût (€)</label>
-              <input type="number" id="healthCost" step="0.01">
+              <input type="number" id="healthCost" step="0.01" min="0">
             </div>
           </div>
           <div class="form-group">
@@ -288,6 +353,29 @@
       </div>
     </div>
 
+    <!-- Traite rapide du troupeau -->
+    <div id="quickMilkModal" class="modal">
+      <div class="modal-content modal-wide">
+        <span class="close">&times;</span>
+        <h2>⚡ Traite du troupeau</h2>
+        <form id="quickMilkForm">
+          <div class="form-group">
+            <label>Date de la traite *</label>
+            <input type="date" id="quickMilkDate" required>
+          </div>
+          <p class="hint">Saisissez les litres pour chaque chèvre. Les champs laissés vides sont ignorés.</p>
+          <div id="quickMilkList" class="quick-milk-list"></div>
+          <div class="quick-milk-total">
+            Total : <strong id="quickMilkTotal">0</strong> L
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Enregistrer la traite</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('quickMilkModal')">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <div id="reproductionModal" class="modal">
       <div class="modal-content">
         <span class="close">&times;</span>
@@ -309,17 +397,22 @@
           <div class="form-group" id="maleField" style="display:none;">
             <label>Mâle</label>
             <select id="reproMale"></select>
+            <small class="hint" id="maleHint"></small>
           </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label>Date *</label>
-              <input type="date" id="reproDate" required>
-            </div>
-            <div class="form-group" id="numberOfKidsField" style="display:none;">
-              <label>Nombre de chevreaux</label>
-              <input type="number" id="numberOfKids" min="0">
-            </div>
+          <div class="form-group">
+            <label>Date *</label>
+            <input type="date" id="reproDate" required>
           </div>
+
+          <div id="kidsSection" style="display:none;">
+            <div class="kids-header">
+              <label>Chevreaux nés</label>
+              <button type="button" class="btn btn-secondary btn-small" id="addKidBtn">+ Ajouter un chevreau</button>
+            </div>
+            <p class="hint">Chaque chevreau saisi ici devient une fiche animal rattachée à ses parents.</p>
+            <div id="kidsContainer" class="kids-container"></div>
+          </div>
+
           <div class="form-group">
             <label>Notes</label>
             <textarea id="reproNotes" rows="3"></textarea>
@@ -332,9 +425,74 @@
       </div>
     </div>
 
+    <!-- Ajout d'une pesée -->
+    <div id="weightModal" class="modal">
+      <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>⚖️ Nouvelle pesée</h2>
+        <form id="weightForm">
+          <p class="modal-subject" id="weightAnimalName"></p>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Date *</label>
+              <input type="date" id="weightDate" required>
+            </div>
+            <div class="form-group">
+              <label>Poids (kg) *</label>
+              <input type="number" id="weightValue" step="0.1" min="0" required>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('weightModal')">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Sortie du troupeau -->
+    <div id="exitModal" class="modal">
+      <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>📤 Sortie du troupeau</h2>
+        <form id="exitForm">
+          <p class="modal-subject" id="exitAnimalName"></p>
+          <p class="hint">L'animal sort des statistiques mais sa fiche et son historique restent consultables.</p>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Date *</label>
+              <input type="date" id="exitDate" required>
+            </div>
+            <div class="form-group">
+              <label>Motif *</label>
+              <select id="exitReason" required>
+                <option value="">Sélectionner</option>
+                <option value="vendu">Vendu</option>
+                <option value="mort">Mort</option>
+                <option value="abattu">Abattu</option>
+                <option value="perdu">Perdu / volé</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" id="exitPriceField">
+            <label>Prix de vente (€)</label>
+            <input type="number" id="exitPrice" step="0.01" min="0">
+          </div>
+          <div class="form-group">
+            <label>Notes</label>
+            <textarea id="exitNotes" rows="3"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Confirmer la sortie</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('exitModal')">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Detail Modal -->
     <div id="detailModal" class="modal">
-      <div class="modal-content">
+      <div class="modal-content modal-wide">
         <span class="close">&times;</span>
         <div id="detailContent"></div>
       </div>
@@ -342,6 +500,7 @@
   </div>
 
   <script src="data.js"></script>
+  <script src="charts.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
