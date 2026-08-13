@@ -1,19 +1,21 @@
-// Synchronisation multi-appareils via Firestore, avec authentification.
+// Synchronisation multi-appareils via Firestore.
 //
 // Le stockage local reste la source de travail: l'application fonctionne
-// intégralement sans réseau et sans compte. La synchronisation vient
-// par-dessus et partage les données entre les appareils connectés au
-// MÊME compte — les règles Firestore cloisonnent les données par
-// utilisateur (/users/{uid}/...), donc l'identifiant de compte est ce qui
-// relie le téléphone et l'ordinateur.
+// intégralement sans réseau. La synchronisation vient par-dessus, réplique
+// chaque écriture et diffuse les modifications des autres appareils.
+//
+// Accès protégé par un mot de passe unique (voir lock.js). Ce verrou est
+// côté navigateur: il masque l'application, il ne restreint pas la base.
+// La protection de la base repose sur les règles Firestore.
 
-// La configuration Firebase n'est pas versionnée: elle est fournie à
-// l'exécution par /firebase-config.js, que le serveur génère à partir de
-// la variable d'environnement FIREBASE_CONFIG.
+// Ni la configuration Firebase ni le mot de passe ne sont versionnés: le
+// serveur les fournit à l'exécution via /firebase-config.js, à partir des
+// variables d'environnement FIREBASE_CONFIG et APP_PASSWORD.
 const FIREBASE_CONFIG = typeof window !== 'undefined' ? window.FIREBASE_CONFIG : null;
 
-// Clé de stockage local -> propriété de l'instance CaprinData.
-// Chaque clé devient une sous-collection: /users/{uid}/{clé}/all
+const SYNC_COLLECTION = 'troupeau';
+
+// Clé de stockage local -> propriété de l'instance CaprinData
 const SYNC_KEYS = {
   animals: 'animals',
   health: 'health',
@@ -24,22 +26,8 @@ const SYNC_KEYS = {
   dismissedReminders: 'dismissed'
 };
 
-const AUTH_ERRORS = {
-  'auth/invalid-email': "Adresse e-mail invalide.",
-  'auth/user-not-found': "Aucun compte pour cette adresse. Utilisez « Créer un compte ».",
-  'auth/wrong-password': "Mot de passe incorrect.",
-  'auth/invalid-credential': "E-mail ou mot de passe incorrect.",
-  'auth/email-already-in-use': "Un compte existe déjà pour cette adresse. Connectez-vous.",
-  'auth/weak-password': "Mot de passe trop court (6 caractères minimum).",
-  'auth/network-request-failed': "Pas de connexion. Vos données restent enregistrées sur cet appareil.",
-  'auth/too-many-requests': "Trop de tentatives. Réessayez dans quelques minutes.",
-  'auth/operation-not-allowed': "Connexion par e-mail non activée dans la console Firebase."
-};
-
 const Sync = {
   db: null,
-  auth: null,
-  user: null,
   status: 'off',
   error: null,
   pending: {},
@@ -48,7 +36,7 @@ const Sync = {
   unsubscribers: [],
 
   init() {
-    if (!FIREBASE_CONFIG || !FIREBASE_CONFIG.apiKey) {
+    if (!FIREBASE_CONFIG || !FIREBASE_CONFIG.apiKey || String(FIREBASE_CONFIG.apiKey).includes('…')) {
       this.setStatus('unconfigured');
       return;
     }
@@ -61,13 +49,13 @@ const Sync = {
     try {
       firebase.initializeApp(FIREBASE_CONFIG);
       this.db = firebase.firestore();
-      this.auth = firebase.auth();
 
       // Cache hors ligne: les écritures faites sans réseau partent au retour
       this.db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
 
       this.setStatus('connecting');
-      this.auth.onAuthStateChanged(user => this.onAuthChanged(user));
+      data.onChange = (key, value) => this.queue(key, value);
+      Object.keys(SYNC_KEYS).forEach(key => this.listen(key));
     } catch (e) {
       console.error('Synchronisation indisponible', e);
       this.error = e.message;
@@ -75,45 +63,8 @@ const Sync = {
     }
   },
 
-  // ---------- Authentification ----------
-  onAuthChanged(user) {
-    this.stopListening();
-    this.user = user;
-
-    if (!user) {
-      data.onChange = null;
-      this.setStatus('signed-out');
-      return;
-    }
-
-    data.onChange = (key, value) => this.queue(key, value);
-    this.firstSnapshot = {};
-    this.setStatus('connecting');
-    Object.keys(SYNC_KEYS).forEach(key => this.listen(key));
-  },
-
-  signIn(email, password) {
-    return this.auth.signInWithEmailAndPassword(email, password);
-  },
-
-  signUp(email, password) {
-    return this.auth.createUserWithEmailAndPassword(email, password);
-  },
-
-  signOut() {
-    // Les données restent sur l'appareil, seule la synchronisation s'arrête
-    return this.auth.signOut();
-  },
-
-  authMessage(err) {
-    return AUTH_ERRORS[err.code] || err.message || "Connexion impossible.";
-  },
-
-  // ---------- Écoute ----------
   doc(key) {
-    return this.db
-      .collection('users').doc(this.user.uid)
-      .collection(key).doc('all');
+    return this.db.collection(SYNC_COLLECTION).doc(key);
   },
 
   listen(key) {
@@ -122,13 +73,6 @@ const Sync = {
       err => this.reportError(key, err)
     );
     this.unsubscribers.push(unsub);
-  },
-
-  stopListening() {
-    this.unsubscribers.forEach(unsub => {
-      try { unsub(); } catch (e) { /* déjà détaché */ }
-    });
-    this.unsubscribers = [];
   },
 
   applyRemote(key, snapshot) {
@@ -177,11 +121,10 @@ const Sync = {
     return [...byId.values()];
   },
 
-  // ---------- Envoi ----------
   // Les écritures sont regroupées: une rafale de modifications ne
   // déclenche qu'un envoi
   queue(key, value) {
-    if (!this.db || !this.user || !SYNC_KEYS[key]) return;
+    if (!this.db || !SYNC_KEYS[key]) return;
     this.pending[key] = value;
     this.setStatus('syncing');
 
@@ -194,7 +137,7 @@ const Sync = {
   },
 
   push(key, items) {
-    if (!this.db || !this.user) return;
+    if (!this.db) return;
     this.doc(key)
       .set({ items, updatedAt: new Date().toISOString() })
       .then(() => this.setStatus('synced'))
@@ -204,12 +147,11 @@ const Sync = {
   reportError(key, err) {
     console.error(`Synchronisation impossible pour "${key}"`, err);
     this.error = err.code === 'permission-denied'
-      ? `Règles Firestore à compléter: la collection « ${key} » est refusée.`
+      ? `Règles Firestore à publier pour la collection « ${SYNC_COLLECTION} ».`
       : err.message;
     this.setStatus('error');
   },
 
-  // ---------- État affiché ----------
   setStatus(status) {
     this.status = status;
     const el = document.getElementById('syncStatus');
@@ -220,10 +162,9 @@ const Sync = {
       off: ['⛔', 'Local', 'Synchronisation désactivée'],
       unconfigured: ['📴', 'Local', 'Synchronisation non configurée — données sur cet appareil uniquement'],
       offline: ['📴', 'Local', 'Hors ligne — données conservées sur cet appareil'],
-      'signed-out': ['🔐', 'Connexion', 'Connectez-vous pour partager vos données entre appareils'],
       connecting: ['⏳', 'Connexion…', 'Connexion au cloud'],
       syncing: ['🔄', 'Envoi…', 'Enregistrement en cours'],
-      synced: ['☁️', 'Synchronisé', `Données partagées entre vos appareils${this.user ? ` — ${this.user.email}` : ''}`],
+      synced: ['☁️', 'Synchronisé', 'Données partagées entre vos appareils'],
       error: ['⚠️', 'Synchro KO', this.error || 'Erreur de synchronisation']
     };
 
@@ -231,7 +172,5 @@ const Sync = {
     el.className = `sync-status sync-${status}`;
     el.title = detail;
     el.innerHTML = `<span class="sync-icon">${icon}</span><span class="sync-text">${text}</span>`;
-
-    if (typeof app !== 'undefined' && app.updateAuthUI) app.updateAuthUI();
   }
 };

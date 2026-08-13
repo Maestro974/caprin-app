@@ -73,7 +73,7 @@ Le stockage de travail est le **localStorage du navigateur** : l'application res
 
 Par-dessus, une **synchronisation Firestore** partage les données entre tous les appareils (téléphone, tablette, ordinateur) en temps réel. L'état est affiché dans la barre du haut : `☁️ Synchronisé`, `🔄 Envoi…`, `📴 Local` ou `⚠️ Synchro KO`.
 
-Les données sont **cloisonnées par compte** : chaque utilisateur écrit sous `/users/{uid}/`. Pour retrouver le même élevage sur plusieurs appareils, il faut donc s'y connecter **avec le même compte**.
+L'accès à l'application est protégé par un **mot de passe unique** (variable `APP_PASSWORD`). Ce verrou est côté navigateur : il masque l'application, il ne protège pas la base — cette protection dépend uniquement des règles Firestore.
 
 ### Activer la synchronisation
 
@@ -87,7 +87,7 @@ Les données sont **cloisonnées par compte** : chaque utilisateur écrit sous `
 >
 > En développement local, un fichier `firebase-config.local.json` à la racine remplace la variable d'environnement. Il est ignoré par git.
 
-**2. Activer la connexion par e-mail** — console Firebase → *Authentication → Sign-in method* → activer **E-mail/Mot de passe**.
+**2. Définir le mot de passe d'accès** — toujours dans *Environment*, ajouter `APP_PASSWORD`. Sans cette variable, l'application est accessible sans mot de passe.
 
 **3. Publier les règles Firestore** — console Firebase → *Firestore Database → Règles* :
 
@@ -95,14 +95,16 @@ Les données sont **cloisonnées par compte** : chaque utilisateur écrit sous `
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    match /troupeau/{document=**} {
+      allow read, write: if true;
     }
   }
 }
 ```
 
-> La forme `{document=**}` est nécessaire : `match /users/{userId}` seul ne couvre que le document, pas ses sous-collections. L'application en utilise sept (`animals`, `health`, `production`, `reproduction`, `weights`, `supplements`, `dismissedReminders`).
+> ⚠️ Ces règles sont **ouvertes** : toute personne disposant de la clé du projet peut lire et écrire dans la collection `troupeau`. La clé est nécessairement visible dans le navigateur, donc l'accès repose sur la discrétion de l'adresse du site. C'est un choix temporaire, à remplacer par une authentification réelle (`request.auth != null`) dès que possible.
+
+L'application utilise sept documents dans cette collection : `animals`, `health`, `production`, `reproduction`, `weights`, `supplements`, `dismissedReminders`.
 
 Sans ces étapes, l'application affiche `📴 Local` ou `⚠️ Synchro KO` et continue de fonctionner sur l'appareil.
 

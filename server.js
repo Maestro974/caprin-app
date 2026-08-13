@@ -43,11 +43,18 @@ const server = http.createServer((req, res) => {
         console.error("Configuration Firebase illisible (JSON invalide):", e.message);
       }
     }
+
+    // Mot de passe d'accès, lui aussi hors dépôt. Absent: pas de verrou.
+    const password = process.env.APP_PASSWORD || null;
+
     res.writeHead(200, {
       'Content-Type': TYPES['.js'],
       'Cache-Control': 'no-store'
     });
-    res.end(`window.FIREBASE_CONFIG = ${config};`);
+    res.end(
+      `window.FIREBASE_CONFIG = ${config};\n` +
+      `window.APP_PASSWORD = ${JSON.stringify(password)};`
+    );
     return;
   }
   const file = path.join(ROOT, requested === '/' ? 'index.html' : requested);

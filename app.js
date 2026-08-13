@@ -22,7 +22,6 @@ class CaprinApp {
     this.animalFilter = 'actifs';
     this.animalSearch = '';
     this.reminderFilter = '';
-    this.authMode = 'signin';
     this.init();
   }
 
@@ -97,20 +96,24 @@ class CaprinApp {
     });
     document.getElementById('quickMilkList').addEventListener('input', () => this.updateQuickMilkTotal());
 
-    // Synchronisation / connexion
-    document.getElementById('syncStatus').addEventListener('click', () => this.openAuthModal());
-    document.getElementById('authForm').addEventListener('submit', (e) => {
+    // Écran d'accès
+    document.getElementById('lockForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      this.submitAuth();
-    });
-    document.getElementById('authToggle').addEventListener('click', () => {
-      this.authMode = this.authMode === 'signup' ? 'signin' : 'signup';
-      this.updateAuthUI();
-    });
-    document.getElementById('authSignOut').addEventListener('click', () => {
-      if (confirm('Se déconnecter ? Vos données restent sur cet appareil mais ne seront plus synchronisées.')) {
-        Sync.signOut();
+      const field = document.getElementById('lockPassword');
+      if (Lock.unlock(field.value)) {
+        Lock.guard();
+        this.refresh();
+      } else {
+        document.getElementById('lockError').hidden = false;
+        field.select();
       }
+    });
+
+    // Détail de l'état de synchronisation
+    document.getElementById('syncStatus').addEventListener('click', () => {
+      const el = document.getElementById('syncStatus');
+      const verrou = Lock.required() ? '\n\nVerrouiller cet appareil : effacez le mot de passe enregistré.' : '';
+      alert(el.title + verrou);
     });
 
     // Alimentation
@@ -795,68 +798,6 @@ class CaprinApp {
     }
   }
 
-  // ---------- Connexion / synchronisation ----------
-  openAuthModal() {
-    // Rien à régler tant que la synchronisation n'est pas configurée
-    if (['unconfigured', 'off'].includes(Sync.status)) {
-      alert("La synchronisation n'est pas encore configurée sur ce site. Vos données sont enregistrées sur cet appareil.");
-      return;
-    }
-
-    this.showAuthError('');
-    this.updateAuthUI();
-    this.openModal('authModal');
-  }
-
-  updateAuthUI() {
-    const signedIn = !!(Sync.user);
-    const outBlock = document.getElementById('authSignedOut');
-    const inBlock = document.getElementById('authSignedIn');
-    if (!outBlock || !inBlock) return;
-
-    outBlock.hidden = signedIn;
-    inBlock.hidden = !signedIn;
-
-    if (signedIn) {
-      document.getElementById('authUserEmail').textContent = Sync.user.email || '—';
-      return;
-    }
-
-    const signup = this.authMode === 'signup';
-    document.getElementById('authSubmit').textContent = signup ? 'Créer le compte' : 'Se connecter';
-    document.getElementById('authToggle').textContent = signup ? "J'ai déjà un compte" : 'Créer un compte';
-    document.getElementById('authPassword').setAttribute('autocomplete', signup ? 'new-password' : 'current-password');
-    document.getElementById('authPasswordHint').textContent = signup ? '6 caractères minimum' : '';
-  }
-
-  submitAuth() {
-    const email = document.getElementById('authEmail').value.trim();
-    const password = document.getElementById('authPassword').value;
-    const button = document.getElementById('authSubmit');
-
-    button.disabled = true;
-    this.showAuthError('');
-
-    const action = this.authMode === 'signup'
-      ? Sync.signUp(email, password)
-      : Sync.signIn(email, password);
-
-    action
-      .then(() => {
-        document.getElementById('authForm').reset();
-        this.closeModal('authModal');
-      })
-      .catch(err => this.showAuthError(Sync.authMessage(err)))
-      .finally(() => { button.disabled = false; });
-  }
-
-  showAuthError(message) {
-    const box = document.getElementById('authError');
-    if (!box) return;
-    box.textContent = message;
-    box.hidden = !message;
-  }
-
   // ---------- Alimentation ----------
   renderFeeding() {
     const rations = data.getRations();
@@ -1400,7 +1341,8 @@ function closeModal(modalId) {
 // Initialize app
 const app = new CaprinApp();
 
-// Troupeau du tableur au premier lancement, puis synchronisation cloud
+// Écran d'accès, troupeau du tableur au premier lancement, puis synchronisation
+Lock.guard();
 Seed.autoApply();
 Sync.init();
 app.refresh();
