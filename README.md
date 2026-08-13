@@ -73,6 +73,8 @@ Le stockage de travail est le **localStorage du navigateur** : l'application res
 
 Par-dessus, une **synchronisation Firestore** partage les données entre tous les appareils (téléphone, tablette, ordinateur) en temps réel. L'état est affiché dans la barre du haut : `☁️ Synchronisé`, `🔄 Envoi…`, `📴 Local` ou `⚠️ Synchro KO`.
 
+Les données sont **cloisonnées par compte** : chaque utilisateur écrit sous `/users/{uid}/`. Pour retrouver le même élevage sur plusieurs appareils, il faut donc s'y connecter **avec le même compte**.
+
 ### Activer la synchronisation
 
 **1. Fournir la configuration Firebase** — sur Render, *Settings → Environment* → ajouter la variable `FIREBASE_CONFIG` contenant le JSON de configuration du projet, sur une seule ligne :
@@ -81,17 +83,28 @@ Par-dessus, une **synchronisation Firestore** partage les données entre tous le
 {"apiKey":"…","authDomain":"…","projectId":"…","storageBucket":"…","messagingSenderId":"…","appId":"…"}
 ```
 
-> Cette clé **n'est pas dans le dépôt** : le serveur l'injecte à l'exécution via `/firebase-config.js`. Le dépôt étant public, une clé en dur exposerait toutes les applications du même projet Firebase.
+> Cette clé **n'est pas dans le dépôt** : le serveur l'injecte à l'exécution via `/firebase-config.js`. Le dépôt étant public, une clé en dur exposerait le projet Firebase.
+>
+> En développement local, un fichier `firebase-config.local.json` à la racine remplace la variable d'environnement. Il est ignoré par git.
 
-**2. Publier les règles Firestore** — console Firebase → *Firestore Database → Règles*, ajouter la collection utilisée par l'application :
+**2. Activer la connexion par e-mail** — console Firebase → *Authentication → Sign-in method* → activer **E-mail/Mot de passe**.
+
+**3. Publier les règles Firestore** — console Firebase → *Firestore Database → Règles* :
 
 ```
-match /zotzanimos/{document=**} {
-  allow read, write: if true;
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
 }
 ```
 
-Sans cette étape, l'application affiche `⚠️ Synchro KO` et continue en local seul.
+> La forme `{document=**}` est nécessaire : `match /users/{userId}` seul ne couvre que le document, pas ses sous-collections. L'application en utilise sept (`animals`, `health`, `production`, `reproduction`, `weights`, `supplements`, `dismissedReminders`).
+
+Sans ces étapes, l'application affiche `📴 Local` ou `⚠️ Synchro KO` et continue de fonctionner sur l'appareil.
 
 ### Sauvegarde manuelle
 

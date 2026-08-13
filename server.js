@@ -26,11 +26,21 @@ const server = http.createServer((req, res) => {
   // Absente, l'application fonctionne en stockage local seul.
   if (requested === '/firebase-config.js') {
     let config = 'null';
-    if (process.env.FIREBASE_CONFIG) {
+    let raw = process.env.FIREBASE_CONFIG;
+
+    // En développement, un fichier local (non versionné) évite d'avoir à
+    // définir la variable d'environnement à chaque lancement
+    if (!raw) {
       try {
-        config = JSON.stringify(JSON.parse(process.env.FIREBASE_CONFIG));
+        raw = fs.readFileSync(path.join(ROOT, 'firebase-config.local.json'), 'utf8');
+      } catch (e) { /* absent: on reste en local seul */ }
+    }
+
+    if (raw) {
+      try {
+        config = JSON.stringify(JSON.parse(raw));
       } catch (e) {
-        console.error('FIREBASE_CONFIG n\'est pas un JSON valide:', e.message);
+        console.error("Configuration Firebase illisible (JSON invalide):", e.message);
       }
     }
     res.writeHead(200, {

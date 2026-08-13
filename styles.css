@@ -1200,6 +1200,28 @@ body {
   font-size: 1.1em;
 }
 
+.sync-status {
+  cursor: pointer;
+}
+
+.sync-status:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.sync-status.sync-signed-out {
+  background: rgba(245, 158, 11, 0.9);
+}
+
+.auth-error {
+  background: #fef2f2;
+  border-left: 3px solid var(--danger);
+  color: #991b1b;
+  padding: 12px 15px;
+  border-radius: 6px;
+  margin-bottom: 15px;
+  font-size: 0.95em;
+}
+
 /* ===== Alimentation ===== */
 .feeding-totals {
   display: grid;

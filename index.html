@@ -534,6 +534,50 @@
       </div>
     </div>
 
+    <!-- Connexion / synchronisation -->
+    <div id="authModal" class="modal">
+      <div class="modal-content">
+        <span class="close">&times;</span>
+        <h2>🔐 Synchronisation</h2>
+
+        <div id="authSignedOut">
+          <p class="hint">
+            Connectez-vous avec le <strong>même compte</strong> sur votre téléphone et votre
+            ordinateur pour y retrouver le même élevage. Sans connexion, l'application
+            fonctionne normalement mais les données restent sur cet appareil.
+          </p>
+          <form id="authForm">
+            <div class="form-group">
+              <label>Adresse e-mail</label>
+              <input type="email" id="authEmail" autocomplete="username" required>
+            </div>
+            <div class="form-group">
+              <label>Mot de passe</label>
+              <input type="password" id="authPassword" autocomplete="current-password" minlength="6" required>
+              <small class="hint" id="authPasswordHint"></small>
+            </div>
+            <div id="authError" class="auth-error" hidden></div>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="authSubmit">Se connecter</button>
+              <button type="button" class="btn btn-secondary" id="authToggle">Créer un compte</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="authSignedIn" hidden>
+          <p>Connecté en tant que <strong id="authUserEmail"></strong></p>
+          <p class="hint">
+            Vos données sont partagées avec tous les appareils connectés à ce compte.
+            En vous déconnectant, elles restent sur cet appareil mais cessent d'être synchronisées.
+          </p>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" id="authSignOut">Se déconnecter</button>
+            <button type="button" class="btn btn-primary" onclick="closeModal('authModal')">Fermer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Detail Modal -->
     <div id="detailModal" class="modal">
       <div class="modal-content modal-wide">
@@ -545,6 +589,7 @@
 
   <!-- SDK Firebase: si le réseau est absent, l'app bascule en local seul -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Config Firebase fournie par le serveur, hors dépôt -->
