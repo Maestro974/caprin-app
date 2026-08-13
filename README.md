@@ -38,6 +38,28 @@ Un rappel disparaît de lui-même dès que l'événement correspondant est enreg
 - Saisie individuelle avec observations de qualité
 - Production par mois et classement des meilleures laitières sur 30 jours
 
+### 🌾 Alimentation
+Rations journalières calculées d'après la dernière pesée de chaque animal, reprises du classeur *Calcul alimentation Cabris* :
+
+| Complément | Règle par défaut |
+|---|---|
+| Aliments Granulé | 20 g par kg (200 g pour 10 kg) |
+| Vitamine AD3E | 10 g, doublé à 20 g à partir de 40 kg |
+| Chlorure d'Ammonium | 0 g (présent mais non distribué) |
+| Bicarbonate de Sodium | 3 g sous 30 kg, 6 g au-dessus |
+| Panacur | 0,25 g par kg (2,5 g pour 10 kg) |
+
+Les totaux du troupeau sont affichés pour préparer la distribution en une fois.
+
+**Tous ces calculs sont modifiables** via *Modifier les calculs*. Chaque complément suit l'un de trois modes :
+- **Proportionnel au poids** — une quantité par kg de poids vif
+- **Par palier de poids** — des seuils avec une quantité par tranche
+- **Quantité fixe** — la même dose pour tout le monde
+
+Vous pouvez ajouter vos propres compléments, en supprimer, et revenir à tout moment aux valeurs du tableur d'origine.
+
+> Les seuils de 30 kg et 40 kg sont une interprétation : dans le tableur, la vitamine et le bicarbonate étaient saisis à la main, sans formule. Ils reproduisent les valeurs relevées et restent ajustables.
+
 ### 🏥 Santé
 - Vaccinations, traitements, observations, visites vétérinaires
 - Suivi des coûts

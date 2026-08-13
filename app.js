@@ -96,6 +96,23 @@ class CaprinApp {
     });
     document.getElementById('quickMilkList').addEventListener('input', () => this.updateQuickMilkTotal());
 
+    // Alimentation
+    document.getElementById('editSupplementsBtn').addEventListener('click', () => this.openSupplementsEditor());
+    document.getElementById('addSupplementBtn').addEventListener('click', () => this.addSupplementCard());
+    document.getElementById('resetSupplementsBtn').addEventListener('click', () => {
+      if (confirm('Revenir aux calculs du tableur d\'origine ? Vos modifications seront perdues.')) {
+        document.getElementById('supplementsEditor').innerHTML =
+          DEFAULT_SUPPLEMENTS.map(s => this.supplementCard(s)).join('');
+      }
+    });
+    document.getElementById('supplementsForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.saveSupplements();
+    });
+    document.getElementById('supplementsEditor').addEventListener('change', (e) => {
+      if (e.target.classList.contains('supp-mode')) this.toggleSupplementFields(e.target.closest('.supp-card'));
+    });
+
     // Reproduction
     document.getElementById('addReproductionBtn').addEventListener('click', () => {
       this.resetForm('reproductionForm');
@@ -169,6 +186,15 @@ class CaprinApp {
       case 'delete-repro': this.deleteReproduction(id); break;
       case 'dismiss-reminder': this.dismissReminder(id); break;
       case 'remove-kid': element.closest('.kid-row').remove(); break;
+      case 'delete-supplement': element.closest('.supp-card').remove(); break;
+      case 'add-threshold':
+        element.previousElementSibling.insertAdjacentHTML('beforeend', this.thresholdRow());
+        break;
+      case 'remove-threshold': {
+        const row = element.closest('.supp-threshold-row');
+        if (row.parentElement.children.length > 1) row.remove();
+        break;
+      }
       case 'goto-reminders': this.switchPage('reminders'); break;
     }
   }
@@ -189,6 +215,7 @@ class CaprinApp {
       case 'reminders': this.renderReminders(); break;
       case 'animals': this.renderAnimals(); break;
       case 'health': this.renderHealth(document.getElementById('healthFilter').value); break;
+      case 'feeding': this.renderFeeding(); break;
       case 'production': this.renderProduction(); break;
       case 'reproduction': this.renderReproduction(); break;
     }
@@ -202,6 +229,7 @@ class CaprinApp {
       case 'reminders': this.renderReminders(); break;
       case 'animals': this.renderAnimals(); break;
       case 'health': this.renderHealth(document.getElementById('healthFilter').value); break;
+      case 'feeding': this.renderFeeding(); break;
       case 'production': this.renderProduction(); break;
       case 'reproduction': this.renderReproduction(); break;
     }
@@ -735,6 +763,228 @@ class CaprinApp {
       data.deleteProduction(prodId);
       this.refresh();
     }
+  }
+
+  // ---------- Alimentation ----------
+  renderFeeding() {
+    const rations = data.getRations();
+    const supplements = data.supplements;
+
+    // Quantités totales à préparer
+    document.getElementById('feedingTotals').innerHTML = data.getRationTotals().map(t => `
+      <div class="total-card">
+        <div class="total-value">${this.formatQuantity(t.total, t.unit)}</div>
+        <div class="total-label">${escapeHtml(t.name)}</div>
+      </div>
+    `).join('');
+
+    const table = document.getElementById('feedingTable');
+    if (!rations.length) {
+      table.innerHTML = '<p class="empty-message">Aucun animal au troupeau. Ajoutez vos caprins pour voir leurs rations.</p>';
+    } else {
+      const missing = rations.filter(r => !r.weight).length;
+
+      table.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Animal</th>
+              <th>Poids</th>
+              ${supplements.map(s => `<th>${escapeHtml(s.name)}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${rations.map(r => `
+              <tr class="${r.weight ? '' : 'row-muted'}">
+                <td>
+                  <span class="table-link" data-action="animal-detail" data-id="${escapeHtml(r.animalId)}">
+                    ${r.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(r.name)}
+                  </span>
+                </td>
+                <td>${r.weight
+                  ? `<strong>${r.weight} kg</strong><br><small>${formatDate(r.weighedOn)}</small>`
+                  : '<span class="pedigree-empty">à peser</span>'}</td>
+                ${r.doses.map(d => `<td>${d.dose === null ? '—' : this.formatQuantity(d.dose, d.unit)}</td>`).join('')}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+        ${missing ? `<p class="hint" style="margin-top:15px;">${missing} animal(aux) sans pesée : leur ration ne peut pas être calculée. Ajoutez une pesée depuis leur fiche.</p>` : ''}
+      `;
+    }
+
+    document.getElementById('feedingRules').innerHTML = supplements.map(s => `
+      <div class="rule-item">
+        <strong>${escapeHtml(s.name)}</strong>
+        <span class="rule-formula">${escapeHtml(this.describeSupplement(s))}</span>
+        ${s.note ? `<small>${escapeHtml(s.note)}</small>` : ''}
+      </div>
+    `).join('');
+  }
+
+  // Affiche les grammes en kg au-delà de 1000 g, pour rester lisible
+  formatQuantity(value, unit = 'g') {
+    if (value === null || value === undefined) return '—';
+    if (unit === 'g' && value >= 1000) {
+      return `${(Math.round((value / 1000) * 100) / 100).toLocaleString('fr-FR')} kg`;
+    }
+    return `${(Math.round(value * 100) / 100).toLocaleString('fr-FR')} ${unit}`;
+  }
+
+  describeSupplement(s) {
+    if (s.mode === 'proportional') {
+      const perTen = Math.round(s.perKg * 10 * 100) / 100;
+      return `${s.perKg} ${s.unit || 'g'} par kg (soit ${perTen} ${s.unit || 'g'} pour 10 kg)`;
+    }
+    if (s.mode === 'fixed') {
+      return `${s.value} ${s.unit || 'g'} par jour, quel que soit le poids`;
+    }
+    if (s.mode === 'threshold') {
+      return [...(s.thresholds || [])]
+        .sort((a, b) => a.min - b.min)
+        .map((t, i, arr) => {
+          const next = arr[i + 1];
+          const range = next ? `de ${t.min} à ${next.min} kg` : `à partir de ${t.min} kg`;
+          return `${range} : ${t.value} ${s.unit || 'g'}`;
+        })
+        .join(' · ');
+    }
+    return '';
+  }
+
+  // ---------- Éditeur des calculs ----------
+  openSupplementsEditor() {
+    document.getElementById('supplementsEditor').innerHTML =
+      data.supplements.map(s => this.supplementCard(s)).join('');
+    this.openModal('supplementsModal');
+  }
+
+  supplementCard(s = {}) {
+    const mode = s.mode || 'proportional';
+    const unit = s.unit || 'g';
+    const thresholds = s.thresholds && s.thresholds.length ? s.thresholds : [{ min: 0, value: 0 }];
+
+    return `
+      <div class="supp-card" data-id="${escapeHtml(s.id || data.newId())}">
+        <div class="supp-head">
+          <input type="text" class="supp-name" placeholder="Nom du complément" value="${escapeHtml(s.name || '')}" required>
+          <button type="button" class="btn btn-danger btn-small" data-action="delete-supplement">Supprimer</button>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Mode de calcul</label>
+            <select class="supp-mode">
+              <option value="proportional" ${mode === 'proportional' ? 'selected' : ''}>Proportionnel au poids</option>
+              <option value="threshold" ${mode === 'threshold' ? 'selected' : ''}>Par palier de poids</option>
+              <option value="fixed" ${mode === 'fixed' ? 'selected' : ''}>Quantité fixe</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Unité</label>
+            <input type="text" class="supp-unit" value="${escapeHtml(unit)}">
+          </div>
+        </div>
+
+        <div class="supp-fields supp-proportional" ${mode === 'proportional' ? '' : 'hidden'}>
+          <div class="form-group">
+            <label>Quantité par kg de poids vif</label>
+            <input type="number" class="supp-perkg" step="0.01" min="0" value="${s.perKg ?? ''}">
+            <small class="hint">Votre tableur utilise 20 pour les granulés (200 g pour 10 kg) et 0,25 pour le Panacur.</small>
+          </div>
+        </div>
+
+        <div class="supp-fields supp-fixed" ${mode === 'fixed' ? '' : 'hidden'}>
+          <div class="form-group">
+            <label>Quantité journalière</label>
+            <input type="number" class="supp-value" step="0.01" min="0" value="${s.value ?? ''}">
+          </div>
+        </div>
+
+        <div class="supp-fields supp-threshold" ${mode === 'threshold' ? '' : 'hidden'}>
+          <label>Paliers de poids</label>
+          <div class="supp-thresholds">
+            ${thresholds.map(t => this.thresholdRow(t)).join('')}
+          </div>
+          <button type="button" class="btn btn-secondary btn-small" data-action="add-threshold">+ Ajouter un palier</button>
+        </div>
+
+        <div class="form-group">
+          <label>Remarque (facultatif)</label>
+          <input type="text" class="supp-note" value="${escapeHtml(s.note || '')}">
+        </div>
+      </div>
+    `;
+  }
+
+  thresholdRow(t = { min: 0, value: 0 }) {
+    return `
+      <div class="supp-threshold-row">
+        <span>à partir de</span>
+        <input type="number" class="supp-min" step="0.1" min="0" value="${t.min ?? 0}">
+        <span>kg →</span>
+        <input type="number" class="supp-tvalue" step="0.01" min="0" value="${t.value ?? 0}">
+        <button type="button" class="btn btn-danger btn-small" data-action="remove-threshold">×</button>
+      </div>
+    `;
+  }
+
+  addSupplementCard() {
+    document.getElementById('supplementsEditor')
+      .insertAdjacentHTML('beforeend', this.supplementCard({ mode: 'proportional', unit: 'g' }));
+  }
+
+  // Seuls les champs du mode choisi restent visibles, mais tous restent
+  // dans le DOM pour ne rien perdre si l'on change d'avis
+  toggleSupplementFields(card) {
+    const mode = card.querySelector('.supp-mode').value;
+    card.querySelectorAll('.supp-fields').forEach(group => {
+      group.hidden = !group.classList.contains(`supp-${mode}`);
+    });
+  }
+
+  saveSupplements() {
+    const cards = [...document.querySelectorAll('.supp-card')];
+    if (!cards.length) {
+      alert('Gardez au moins un complément, ou utilisez « Valeurs du tableur ».');
+      return;
+    }
+
+    const supplements = cards.map(card => {
+      const mode = card.querySelector('.supp-mode').value;
+      const supplement = {
+        id: card.dataset.id,
+        name: card.querySelector('.supp-name').value.trim(),
+        unit: card.querySelector('.supp-unit').value.trim() || 'g',
+        mode,
+        note: card.querySelector('.supp-note').value.trim()
+      };
+
+      if (mode === 'proportional') {
+        supplement.perKg = parseFloat(card.querySelector('.supp-perkg').value) || 0;
+      } else if (mode === 'fixed') {
+        supplement.value = parseFloat(card.querySelector('.supp-value').value) || 0;
+      } else {
+        supplement.thresholds = [...card.querySelectorAll('.supp-threshold-row')]
+          .map(row => ({
+            min: parseFloat(row.querySelector('.supp-min').value) || 0,
+            value: parseFloat(row.querySelector('.supp-tvalue').value) || 0
+          }))
+          .sort((a, b) => a.min - b.min);
+      }
+
+      return supplement;
+    });
+
+    const unnamed = supplements.find(s => !s.name);
+    if (unnamed) {
+      alert('Chaque complément doit avoir un nom.');
+      return;
+    }
+
+    data.setSupplements(supplements);
+    this.closeModal('supplementsModal');
+    this.renderFeeding();
   }
 
   // ---------- Traite rapide ----------

@@ -20,6 +20,7 @@
           <li><button class="nav-btn" data-page="reminders">📅 Rappels <span id="navReminderBadge" class="nav-badge" hidden>0</span></button></li>
           <li><button class="nav-btn" data-page="animals">🐐 Mes Caprins</button></li>
           <li><button class="nav-btn" data-page="health">🏥 Santé</button></li>
+          <li><button class="nav-btn" data-page="feeding">🌾 Alimentation</button></li>
           <li><button class="nav-btn" data-page="production">🥛 Production</button></li>
           <li><button class="nav-btn" data-page="reproduction">👶 Reproduction</button></li>
         </ul>
@@ -156,6 +157,27 @@
 
         <div id="healthList" class="health-list">
           <p class="empty-message">Aucun événement de santé enregistré</p>
+        </div>
+      </section>
+
+      <!-- Feeding Page -->
+      <section id="feeding" class="page">
+        <div class="page-header">
+          <div>
+            <h1>🌾 Alimentation</h1>
+            <p>Rations journalières calculées d'après la dernière pesée de chaque animal</p>
+          </div>
+          <button class="btn btn-secondary" id="editSupplementsBtn">⚙️ Modifier les calculs</button>
+        </div>
+
+        <div id="feedingTotals" class="feeding-totals"></div>
+
+        <h2 class="section-title">Ration par animal</h2>
+        <div id="feedingTable" class="table-scroll"></div>
+
+        <div class="dashboard-section" style="margin-top: 30px;">
+          <h2>Règles appliquées</h2>
+          <div id="feedingRules" class="rules-list"></div>
         </div>
       </section>
 
@@ -485,6 +507,27 @@
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Confirmer la sortie</button>
             <button type="button" class="btn btn-secondary" onclick="closeModal('exitModal')">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Éditeur des calculs de ration -->
+    <div id="supplementsModal" class="modal">
+      <div class="modal-content modal-wide">
+        <span class="close">&times;</span>
+        <h2>⚙️ Calculs de ration</h2>
+        <p class="hint">
+          Chaque complément se calcule soit proportionnellement au poids, soit par palier de poids,
+          soit en quantité fixe. Les valeurs d'origine viennent de votre tableur.
+        </p>
+        <form id="supplementsForm">
+          <div id="supplementsEditor"></div>
+          <button type="button" class="btn btn-secondary" id="addSupplementBtn">+ Ajouter un complément</button>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="button" class="btn btn-secondary" id="resetSupplementsBtn">Valeurs du tableur</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal('supplementsModal')">Annuler</button>
           </div>
         </form>
       </div>

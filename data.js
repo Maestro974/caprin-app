@@ -9,6 +9,55 @@ const VACCINATION_INTERVAL = 365;  // rappel annuel
 
 const SCHEMA_VERSION = 2;
 
+// Rations reprises du classeur "Calcul alimentation Cabris".
+// Les deux formules du tableur sont proportionnelles au poids:
+//   Granulés = poids/10 × 200 g  →  20 g par kg
+//   Panacur  = poids/10 × 2,5 g  →  0,25 g par kg
+// La vitamine et le bicarbonate y étaient saisis à la main; les paliers
+// ci-dessous reproduisent les valeurs relevées et restent modifiables.
+const DEFAULT_SUPPLEMENTS = [
+  {
+    id: 'granules',
+    name: 'Aliments Granulé',
+    unit: 'g',
+    mode: 'proportional',
+    perKg: 20,
+    note: ''
+  },
+  {
+    id: 'vitamine',
+    name: 'Vitamine AD3E',
+    unit: 'g',
+    mode: 'threshold',
+    thresholds: [{ min: 0, value: 10 }, { min: 40, value: 20 }],
+    note: 'Doublée sur les grands animaux'
+  },
+  {
+    id: 'chlorure',
+    name: "Chlorure d'Ammonium",
+    unit: 'g',
+    mode: 'fixed',
+    value: 0,
+    note: 'Non distribué actuellement'
+  },
+  {
+    id: 'bicarbonate',
+    name: 'Bicarbonate de Sodium',
+    unit: 'g',
+    mode: 'threshold',
+    thresholds: [{ min: 0, value: 3 }, { min: 30, value: 6 }],
+    note: '2–4 g/j sous 30 kg, 5–8 g/j au-dessus'
+  },
+  {
+    id: 'panacur',
+    name: 'Panacur',
+    unit: 'g',
+    mode: 'proportional',
+    perKg: 0.25,
+    note: 'Vermifuge: dose de cure, pas une distribution quotidienne'
+  }
+];
+
 // Utilitaires de date: on travaille en heure locale pour éviter
 // les décalages d'un jour sur les champs <input type="date">.
 function parseDate(str) {
@@ -54,6 +103,7 @@ class CaprinData {
     this.reproduction = this.load('reproduction');
     this.weights = this.load('weights');
     this.dismissed = this.load('dismissedReminders');
+    this.supplements = this.loadSupplements();
     this.migrate();
   }
 
@@ -524,6 +574,98 @@ class CaprinData {
       .sort((a, b) => a.date.localeCompare(b.date));
   }
 
+  // ---------- Rations alimentaires ----------
+  loadSupplements() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('supplements'));
+      if (Array.isArray(saved) && saved.length) return saved;
+    } catch (e) {
+      console.error('Paramètres de ration illisibles', e);
+    }
+    return JSON.parse(JSON.stringify(DEFAULT_SUPPLEMENTS));
+  }
+
+  saveSupplements() {
+    localStorage.setItem('supplements', JSON.stringify(this.supplements));
+  }
+
+  resetSupplements() {
+    this.supplements = JSON.parse(JSON.stringify(DEFAULT_SUPPLEMENTS));
+    this.saveSupplements();
+  }
+
+  setSupplements(list) {
+    this.supplements = list;
+    this.saveSupplements();
+  }
+
+  // Dose journalière d'un complément pour un poids donné
+  computeDose(supplement, weight) {
+    if (!(weight > 0)) return null;
+
+    let dose;
+    if (supplement.mode === 'proportional') {
+      dose = weight * (parseFloat(supplement.perKg) || 0);
+    } else if (supplement.mode === 'fixed') {
+      dose = parseFloat(supplement.value) || 0;
+    } else if (supplement.mode === 'threshold') {
+      // Le palier retenu est le plus élevé dont le seuil est atteint
+      const applicable = [...(supplement.thresholds || [])]
+        .filter(t => weight >= (parseFloat(t.min) || 0))
+        .sort((a, b) => (parseFloat(a.min) || 0) - (parseFloat(b.min) || 0))
+        .pop();
+      dose = applicable ? parseFloat(applicable.value) || 0 : 0;
+    } else {
+      return null;
+    }
+
+    return Math.round(dose * 100) / 100;
+  }
+
+  // Ration d'un animal, basée sur sa dernière pesée
+  getRation(animal) {
+    const latest = this.getLatestWeight(animal.id);
+    const weight = latest ? latest.weight : null;
+
+    return {
+      animalId: animal.id,
+      name: animal.name,
+      gender: animal.gender,
+      weight,
+      weighedOn: latest ? latest.date : null,
+      doses: this.supplements.map(s => ({
+        id: s.id,
+        name: s.name,
+        unit: s.unit || 'g',
+        dose: this.computeDose(s, weight)
+      }))
+    };
+  }
+
+  // Rations de tout le troupeau présent
+  getRations() {
+    return this.getActiveAnimals()
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+      .map(animal => this.getRation(animal));
+  }
+
+  // Quantité totale à préparer par complément
+  getRationTotals() {
+    const rations = this.getRations();
+    return this.supplements.map(s => {
+      const total = rations.reduce((sum, r) => {
+        const dose = r.doses.find(d => d.id === s.id);
+        return sum + (dose && dose.dose ? dose.dose : 0);
+      }, 0);
+      return {
+        id: s.id,
+        name: s.name,
+        unit: s.unit || 'g',
+        total: Math.round(total * 100) / 100
+      };
+    });
+  }
+
   // ---------- Statistiques ----------
   getStats() {
     const active = this.getActiveAnimals();
@@ -610,7 +752,8 @@ class CaprinData {
       health: this.health,
       production: this.production,
       reproduction: this.reproduction,
-      weights: this.weights
+      weights: this.weights,
+      supplements: this.supplements
     };
   }
 
@@ -620,12 +763,14 @@ class CaprinData {
     if (data.production) this.production = data.production;
     if (data.reproduction) this.reproduction = data.reproduction;
     if (data.weights) this.weights = data.weights;
+    if (data.supplements) this.supplements = data.supplements;
 
     this.saveAnimals();
     this.saveHealth();
     this.saveProduction();
     this.saveReproduction();
     this.saveWeights();
+    this.saveSupplements();
   }
 
   clearAll() {
@@ -637,6 +782,10 @@ class CaprinData {
     this.dismissed = [];
     localStorage.clear();
     localStorage.setItem('schemaVersion', String(SCHEMA_VERSION));
+
+    // Les paramètres de ration sont une configuration, pas des données:
+    // on les remet à leurs valeurs d'origine plutôt que de les perdre
+    this.resetSupplements();
   }
 }
 
