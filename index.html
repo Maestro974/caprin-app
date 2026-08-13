@@ -185,6 +185,20 @@
 
         <div id="feedingTotals" class="feeding-totals"></div>
 
+        <div class="simulation">
+          <div class="simulation-head">
+            <h2>🧮 Simulation</h2>
+            <p class="hint">Doses pour un poids donné, sans créer de fiche.</p>
+          </div>
+          <div class="simulation-body">
+            <div class="simulation-input">
+              <input type="number" id="simWeight" step="0.5" min="0" placeholder="0" inputmode="decimal">
+              <span>kg</span>
+            </div>
+            <div id="simResults" class="simulation-results"></div>
+          </div>
+        </div>
+
         <h2 class="section-title">Ration par animal</h2>
         <div id="feedingTable" class="table-scroll"></div>
 

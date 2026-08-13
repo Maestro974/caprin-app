@@ -1313,6 +1313,95 @@ body {
   font-size: 0.9em;
 }
 
+/* ===== Simulation de dosage ===== */
+.simulation {
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  border-left: 4px solid var(--warning);
+  padding: 22px 25px;
+  margin-bottom: 30px;
+}
+
+.simulation-head h2 {
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+
+.simulation-head .hint {
+  margin-bottom: 18px;
+}
+
+.simulation-body {
+  display: flex;
+  align-items: center;
+  gap: 25px;
+  flex-wrap: wrap;
+}
+
+.simulation-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.simulation-input input {
+  width: 120px;
+  padding: 12px 14px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  font-size: 1.4em;
+  font-family: inherit;
+  font-weight: bold;
+  text-align: right;
+  color: var(--primary);
+}
+
+.simulation-input input:focus {
+  outline: none;
+  border-color: var(--warning);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
+}
+
+.simulation-input span {
+  color: var(--gray);
+  font-size: 1.2em;
+}
+
+.simulation-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  flex: 1;
+}
+
+.simulation-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--light);
+  border-radius: 8px;
+  padding: 10px 16px;
+  min-width: 110px;
+}
+
+.simulation-dose {
+  font-size: 1.25em;
+  font-weight: bold;
+  color: var(--secondary);
+}
+
+.simulation-name {
+  font-size: 0.8em;
+  color: var(--gray);
+}
+
+.simulation-empty {
+  color: var(--gray);
+  font-style: italic;
+}
+
 /* Le tableau des rations défile seul, la page ne bouge pas */
 .table-scroll {
   overflow-x: auto;
@@ -1554,6 +1643,27 @@ body {
 
   .feeding-totals {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .simulation-body {
+    gap: 15px;
+  }
+
+  .simulation-input input {
+    width: 100%;
+  }
+
+  .simulation-input {
+    width: 100%;
+  }
+
+  .simulation-results {
+    width: 100%;
+  }
+
+  .simulation-chip {
+    flex: 1;
+    min-width: 90px;
   }
 
   /* Sur petit écran, seule l'icône d'état reste affichée */

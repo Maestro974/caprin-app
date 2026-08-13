@@ -117,6 +117,7 @@ class CaprinApp {
     });
 
     // Alimentation
+    document.getElementById('simWeight').addEventListener('input', () => this.renderSimulation());
     document.getElementById('editSupplementsBtn').addEventListener('click', () => this.openSupplementsEditor());
     document.getElementById('addSupplementBtn').addEventListener('click', () => this.addSupplementCard());
     document.getElementById('resetSupplementsBtn').addEventListener('click', () => {
@@ -846,6 +847,8 @@ class CaprinApp {
       `;
     }
 
+    this.renderSimulation();
+
     document.getElementById('feedingRules').innerHTML = supplements.map(s => `
       <div class="rule-item">
         <strong>${escapeHtml(s.name)}</strong>
@@ -853,6 +856,27 @@ class CaprinApp {
         ${s.note ? `<small>${escapeHtml(s.note)}</small>` : ''}
       </div>
     `).join('');
+  }
+
+  // Doses pour un poids saisi à la volée, sans passer par une fiche animal
+  renderSimulation() {
+    const results = document.getElementById('simResults');
+    const weight = parseFloat(document.getElementById('simWeight').value);
+
+    if (!(weight > 0)) {
+      results.innerHTML = '<span class="simulation-empty">Saisissez un poids pour voir les doses</span>';
+      return;
+    }
+
+    results.innerHTML = data.supplements.map(s => {
+      const dose = data.computeDose(s, weight);
+      return `
+        <div class="simulation-chip">
+          <span class="simulation-dose">${this.formatQuantity(dose, s.unit || 'g')}</span>
+          <span class="simulation-name">${escapeHtml(s.name)}</span>
+        </div>
+      `;
+    }).join('');
   }
 
   // Affiche les grammes en kg au-delà de 1000 g, pour rester lisible
