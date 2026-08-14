@@ -25,38 +25,44 @@ const API_KEY_FORMAT = /^AIza[0-9A-Za-z_-]{35}$/;
 // clairement une clé inutilisable plutôt que de laisser échouer Firebase
 // avec un message obscur.
 function buildFirebaseConfig() {
-  let key = (process.env.FIREBASE_API_KEY || '').trim();
+  let key = '';
+  let source = null;
 
-  // Ancien format: la configuration complète en JSON
-  if (!key && process.env.FIREBASE_CONFIG) {
+  if ((process.env.FIREBASE_API_KEY || '').trim()) {
+    key = process.env.FIREBASE_API_KEY.trim();
+    source = 'FIREBASE_API_KEY';
+  } else if (process.env.FIREBASE_CONFIG) {
+    // Ancien format: la configuration complète en JSON
+    source = 'FIREBASE_CONFIG';
     try {
-      const parsed = JSON.parse(process.env.FIREBASE_CONFIG);
-      key = (parsed.apiKey || '').trim();
+      key = (JSON.parse(process.env.FIREBASE_CONFIG).apiKey || '').trim();
     } catch (e) {
-      return { config: null, error: "FIREBASE_CONFIG n'est pas un JSON valide." };
+      return { config: null, error: "FIREBASE_CONFIG existe mais n'est pas un JSON valide. Supprimez cette variable et utilisez FIREBASE_API_KEY." };
     }
-  }
-
-  // Fichier local de développement, non versionné
-  if (!key) {
+  } else {
+    // Fichier local de développement, non versionné
     try {
       const local = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-config.local.json'), 'utf8'));
       key = (local.apiKey || '').trim();
+      source = 'firebase-config.local.json';
     } catch (e) { /* absent: mode local seul */ }
   }
 
   if (!key) {
     return { config: null, error: null };
   }
+
   if (!API_KEY_FORMAT.test(key)) {
     // Cas le plus fréquent: la valeur masquée de l'interface a été recopiée
-    const masquee = /[•·]/.test(key);
-    return {
-      config: null,
-      error: masquee
-        ? "La clé enregistrée contient des puces: c'est la version masquée de l'interface Render, pas la vraie clé."
-        : `Clé d'API invalide (${key.length} caractères, 39 attendus).`
-    };
+    const detail = /[•·]/.test(key)
+      ? "elle contient des puces, c'est la version masquée affichée par Render et non la vraie clé"
+      : `elle fait ${key.length} caractères au lieu de 39`;
+
+    const conseil = source === 'FIREBASE_CONFIG'
+      ? ' Supprimez cette variable et créez FIREBASE_API_KEY à la place.'
+      : '';
+
+    return { config: null, error: `Clé lue depuis ${source} : ${detail}.${conseil}` };
   }
 
   return { config: { apiKey: key, ...FIREBASE_PUBLIC }, error: null };
