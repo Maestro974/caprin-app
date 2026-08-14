@@ -885,6 +885,54 @@ body {
   color: var(--primary);
 }
 
+/* ===== Dernières purges ===== */
+.purge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.purge-row {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  background: var(--light);
+  border-left: 3px solid var(--warning);
+  border-radius: 6px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.purge-row:hover {
+  background: #fef3c7;
+}
+
+.purge-animal {
+  font-weight: bold;
+  color: var(--primary);
+  width: 190px;
+  flex-shrink: 0;
+}
+
+.purge-produit {
+  flex: 1;
+  color: #1e293b;
+}
+
+.purge-date {
+  text-align: right;
+  color: var(--gray);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.purge-date small {
+  display: block;
+  color: var(--warning);
+  font-weight: 500;
+}
+
 /* ===== Photos ===== */
 .photo-block {
   display: flex;
@@ -1719,6 +1767,19 @@ body {
 
   .ranking-name {
     width: 90px;
+  }
+
+  .purge-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .purge-animal {
+    width: 100%;
+  }
+
+  .purge-produit {
+    flex: 1 1 60%;
   }
 
   .photo-block {

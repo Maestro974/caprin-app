@@ -317,8 +317,21 @@ class CaprinApp {
       `
       : '';
 
-    document.getElementById('dashboardChart').innerHTML =
-      Charts.bars(data.getMonthlyProduction(12).map(m => ({ label: m.label, value: m.total })), { unit: 'L' });
+    const purges = data.getRecentDewormings(6);
+    document.getElementById('dashboardPurges').innerHTML = purges.length
+      ? `<div class="purge-list">
+          ${purges.map(p => `
+            <div class="purge-row" data-action="animal-detail" data-id="${escapeHtml(p.animalId)}">
+              <span class="purge-animal">${p.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(p.animalName)}</span>
+              <span class="purge-produit">${escapeHtml(p.description)}</span>
+              <span class="purge-date">
+                ${formatDate(p.date)}
+                <small>${this.depuisQuand(p.days)}</small>
+              </span>
+            </div>
+          `).join('')}
+        </div>`
+      : '<p class="empty-message">Aucune purge enregistrée</p>';
 
     const events = data.getRecentEvents(8);
     document.getElementById('recentEvents').innerHTML = events.length
@@ -333,6 +346,16 @@ class CaprinApp {
           </div>
         `).join('')
       : '<p class="empty-message">Aucun événement pour le moment</p>';
+  }
+
+  // Ancienneté d'un soin, pour juger d'un coup d'œil s'il faut y revenir
+  depuisQuand(days) {
+    if (days === null || days === undefined) return '';
+    if (days <= 0) return "aujourd'hui";
+    if (days === 1) return 'hier';
+    if (days < 31) return `il y a ${days} j`;
+    const mois = Math.round(days / 30.4);
+    return `il y a ${mois} mois`;
   }
 
   // ---------- Rappels ----------

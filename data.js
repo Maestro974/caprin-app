@@ -799,6 +799,32 @@ class CaprinData {
     return this.getActiveAnimals().filter(a => !sick.has(a.id)).length;
   }
 
+  // Dernières purges et vermifuges.
+  // Les soins repris des rapports bivatec sont enregistrés en "traitement"
+  // avec le produit dans la description: on les rattrape par mot-clé, sans
+  // quoi seules les saisies faites depuis l'application apparaîtraient.
+  getRecentDewormings(limit = 6) {
+    const produits = /purge|vermifug|panacur|ivomec|longicine/i;
+
+    return this.health
+      .filter(h => h.type === 'purge' || produits.test(h.description || ''))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      .slice(0, limit)
+      .map(h => {
+        const animal = this.getAnimal(h.animalId);
+        const date = parseDate(h.date);
+        return {
+          id: h.id,
+          animalId: h.animalId,
+          animalName: animal ? animal.name : 'Inconnu',
+          gender: animal ? animal.gender : null,
+          description: h.description,
+          date: h.date,
+          days: date ? Math.round((today() - date) / 86400000) : null
+        };
+      });
+  }
+
   getRecentEvents(limit = 5) {
     const events = [];
     const name = id => this.getAnimal(id)?.name || 'Inconnu';
