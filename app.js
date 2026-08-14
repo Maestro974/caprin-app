@@ -87,9 +87,11 @@ class CaprinApp {
 
     // Production
     document.getElementById('addProductionBtn').addEventListener('click', () => {
+      this.editingProductionId = null;
       this.resetForm('productionForm');
       this.populateAnimalSelect('productionAnimal', 'F');
       this.setToday('productionDate');
+      document.getElementById('productionModalTitle').textContent = 'Ajouter une production de lait';
       this.openModal('productionModal');
     });
     document.getElementById('productionForm').addEventListener('submit', (e) => {
@@ -146,10 +148,12 @@ class CaprinApp {
 
     // Reproduction
     document.getElementById('addReproductionBtn').addEventListener('click', () => {
+      this.editingReproId = null;
       this.resetForm('reproductionForm');
       this.populateAnimalSelect('reproFemale', 'F');
       this.populateAnimalSelect('reproMale', 'M');
       this.setToday('reproDate');
+      document.getElementById('reproModalTitle').textContent = 'Ajouter un événement de reproduction';
       this.updateReproFields('');
       this.openModal('reproductionModal');
     });
@@ -218,9 +222,13 @@ class CaprinApp {
         break;
       case 'delete-photo': this.removePhoto(id); break;
       case 'delete-weight': this.deleteWeight(id, element.dataset.animal); break;
-      case 'delete-health': this.deleteHealthEvent(id); break;
+      case 'delete-health': this.deleteHealthEvent(id, element.dataset.animal); break;
       case 'delete-production': this.deleteProduction(id); break;
       case 'delete-repro': this.deleteReproduction(id); break;
+      case 'edit-health': this.editHealth(id, element.dataset.animal); break;
+      case 'edit-production': this.editProduction(id); break;
+      case 'edit-repro': this.editReproduction(id); break;
+      case 'edit-weight': this.editWeight(id, element.dataset.animal); break;
       case 'dismiss-reminder': this.dismissReminder(id); break;
       case 'remove-kid': element.closest('.kid-row').remove(); break;
       case 'delete-supplement': element.closest('.supp-card').remove(); break;
@@ -527,6 +535,7 @@ class CaprinApp {
             <div class="weight-row">
               <span>${formatDate(w.date)}</span>
               <strong>${w.weight} kg</strong>
+              <button class="btn btn-secondary btn-small" data-action="edit-weight" data-id="${escapeHtml(w.id)}" data-animal="${id}">Modifier</button>
               <button class="btn btn-danger btn-small" data-action="delete-weight" data-id="${escapeHtml(w.id)}" data-animal="${id}">×</button>
             </div>
           `).join('')}
@@ -543,6 +552,10 @@ class CaprinApp {
               <span class="health-tag ${escapeHtml(h.type)}">${escapeHtml(HEALTH_LABELS[h.type] || h.type)}</span>
               <br><small>${formatDate(h.date)}${h.cost ? ` · ${h.cost} €` : ''}</small>
               ${h.notes ? `<br><small>${escapeHtml(h.notes)}</small>` : ''}
+              <div class="item-actions">
+                <button class="btn btn-secondary btn-small" data-action="edit-health" data-id="${escapeHtml(h.id)}" data-animal="${id}">Modifier</button>
+                <button class="btn btn-danger btn-small" data-action="delete-health" data-id="${escapeHtml(h.id)}" data-animal="${id}">Supprimer</button>
+              </div>
             </div>
           `).join('')
         : '<p class="empty-message">Aucun événement de santé</p>'}
@@ -703,19 +716,45 @@ class CaprinApp {
     if (!animal) return;
 
     this.weighingAnimalId = animalId;
+    this.editingWeightId = null;
     this.resetForm('weightForm');
+    document.getElementById('weightModalTitle').textContent = '⚖️ Nouvelle pesée';
     document.getElementById('weightAnimalName').textContent = `${animal.name} (${animal.id})`;
     this.setToday('weightDate');
     this.openModal('weightModal');
   }
 
+  editWeight(weightId, animalId) {
+    const entry = data.getWeight(weightId);
+    const animal = data.getAnimal(animalId);
+    if (!entry || !animal) return;
+
+    this.weighingAnimalId = animalId;
+    this.editingWeightId = weightId;
+    this.resetForm('weightForm');
+    document.getElementById('weightModalTitle').textContent = '⚖️ Modifier la pesée';
+    document.getElementById('weightAnimalName').textContent = `${animal.name} (${animal.id})`;
+    document.getElementById('weightDate').value = entry.date || '';
+    document.getElementById('weightValue').value = entry.weight;
+
+    this.closeModal('detailModal');
+    this.openModal('weightModal');
+  }
+
   saveWeight() {
     const animalId = this.weighingAnimalId;
-    data.addWeight({
+    const entry = {
       animalId,
       date: document.getElementById('weightDate').value,
       weight: parseFloat(document.getElementById('weightValue').value)
-    });
+    };
+
+    if (this.editingWeightId) {
+      data.updateWeight(this.editingWeightId, entry);
+      this.editingWeightId = null;
+    } else {
+      data.addWeight(entry);
+    }
 
     this.closeModal('weightModal');
     this.showAnimalDetail(animalId);
@@ -784,14 +823,37 @@ class CaprinApp {
   // Ouvre la saisie d'un soin, éventuellement depuis la fiche d'un animal
   openHealthModal(animalId = null) {
     this.healthForAnimalId = animalId;
+    this.editingHealthId = null;
     this.resetForm('healthForm');
     this.populateAnimalSelect('healthAnimal');
     this.setToday('healthDate');
+    document.getElementById('healthModalTitle').textContent = 'Ajouter un événement de santé';
 
     if (animalId) {
       document.getElementById('healthAnimal').value = animalId;
       this.closeModal('detailModal');
     }
+    this.openModal('healthModal');
+  }
+
+  editHealth(eventId, retourAnimalId = null) {
+    const event = data.getHealthEvent(eventId);
+    if (!event) return;
+
+    this.editingHealthId = eventId;
+    this.healthForAnimalId = retourAnimalId;
+    this.resetForm('healthForm');
+    this.populateAnimalSelect('healthAnimal');
+    document.getElementById('healthModalTitle').textContent = 'Modifier un événement de santé';
+
+    document.getElementById('healthAnimal').value = event.animalId;
+    document.getElementById('healthType').value = event.type;
+    document.getElementById('healthDescription').value = event.description || '';
+    document.getElementById('healthDate').value = event.date || '';
+    document.getElementById('healthCost').value = event.cost || '';
+    document.getElementById('healthNotes').value = event.notes || '';
+
+    this.closeModal('detailModal');
     this.openModal('healthModal');
   }
 
@@ -819,6 +881,7 @@ class CaprinApp {
           <div class="health-animal">${escapeHtml(animal?.name || 'Inconnu')}</div>
           ${event.cost ? `<small style="color: var(--warning);">Coût: ${event.cost}€</small>` : ''}
           <div class="item-actions">
+            <button class="btn btn-primary btn-small" data-action="edit-health" data-id="${escapeHtml(event.id)}">Modifier</button>
             <button class="btn btn-danger btn-small" data-action="delete-health" data-id="${escapeHtml(event.id)}">Supprimer</button>
           </div>
         </div>
@@ -827,14 +890,21 @@ class CaprinApp {
   }
 
   saveHealth() {
-    data.addHealthEvent({
+    const event = {
       animalId: document.getElementById('healthAnimal').value,
       type: document.getElementById('healthType').value,
       description: document.getElementById('healthDescription').value.trim(),
       date: document.getElementById('healthDate').value,
       cost: parseFloat(document.getElementById('healthCost').value) || 0,
       notes: document.getElementById('healthNotes').value.trim()
-    });
+    };
+
+    if (this.editingHealthId) {
+      data.updateHealthEvent(this.editingHealthId, event);
+      this.editingHealthId = null;
+    } else {
+      data.addHealthEvent(event);
+    }
 
     const retour = this.healthForAnimalId;
     this.healthForAnimalId = null;
@@ -845,10 +915,11 @@ class CaprinApp {
     if (retour) this.showAnimalDetail(retour);
   }
 
-  deleteHealthEvent(eventId) {
+  deleteHealthEvent(eventId, retourAnimalId = null) {
     if (confirm('Supprimer cet événement?')) {
       data.deleteHealthEvent(eventId);
       this.refresh();
+      if (retourAnimalId) this.showAnimalDetail(retourAnimalId);
     }
   }
 
@@ -887,19 +958,46 @@ class CaprinApp {
             ${prod.quality ? `<small style="color: var(--gray);">${escapeHtml(prod.quality)}</small>` : ''}
           </div>
           <div class="production-quantity">${prod.quantity}L</div>
-          <button class="btn btn-danger btn-small" data-action="delete-production" data-id="${escapeHtml(prod.id)}">Supprimer</button>
+          <div class="item-actions">
+            <button class="btn btn-primary btn-small" data-action="edit-production" data-id="${escapeHtml(prod.id)}">Modifier</button>
+            <button class="btn btn-danger btn-small" data-action="delete-production" data-id="${escapeHtml(prod.id)}">Supprimer</button>
+          </div>
         </div>
       `;
     }).join('');
   }
 
+  editProduction(prodId) {
+    const prod = data.getProduction(prodId);
+    if (!prod) return;
+
+    this.editingProductionId = prodId;
+    this.resetForm('productionForm');
+    this.populateAnimalSelect('productionAnimal', 'F');
+    document.getElementById('productionModalTitle').textContent = 'Modifier une production de lait';
+
+    document.getElementById('productionAnimal').value = prod.animalId;
+    document.getElementById('productionDate').value = prod.date || '';
+    document.getElementById('productionQuantity').value = prod.quantity;
+    document.getElementById('productionQuality').value = prod.quality || '';
+
+    this.openModal('productionModal');
+  }
+
   saveProduction() {
-    data.addProduction({
+    const prod = {
       animalId: document.getElementById('productionAnimal').value,
       date: document.getElementById('productionDate').value,
       quantity: parseFloat(document.getElementById('productionQuantity').value),
       quality: document.getElementById('productionQuality').value.trim()
-    });
+    };
+
+    if (this.editingProductionId) {
+      data.updateProduction(this.editingProductionId, prod);
+      this.editingProductionId = null;
+    } else {
+      data.addProduction(prod);
+    }
 
     this.closeAllModals();
     this.refresh();
@@ -1262,6 +1360,7 @@ class CaprinApp {
           </div>
           ${event.notes ? `<small style="color: var(--gray);">${escapeHtml(event.notes)}</small>` : ''}
           <div class="item-actions">
+            <button class="btn btn-primary btn-small" data-action="edit-repro" data-id="${escapeHtml(event.id)}">Modifier</button>
             <button class="btn btn-danger btn-small" data-action="delete-repro" data-id="${escapeHtml(event.id)}">Supprimer</button>
           </div>
         </div>
@@ -1275,9 +1374,13 @@ class CaprinApp {
 
     // Le mâle sert à la saillie, et à la filiation lors de la mise bas
     maleField.style.display = ['accouplement', 'mise-bas'].includes(type) ? 'block' : 'none';
-    kidsSection.style.display = type === 'mise-bas' ? 'block' : 'none';
 
-    if (type === 'mise-bas') {
+    // En modification, les chevreaux ont déjà leur propre fiche: on ne
+    // repropose pas de les créer, ce qui ferait des doublons
+    const nouveau = !this.editingReproId;
+    kidsSection.style.display = (type === 'mise-bas' && nouveau) ? 'block' : 'none';
+
+    if (type === 'mise-bas' && nouveau) {
       this.onRepoFemaleChange();
       if (!document.querySelectorAll('.kid-row').length) this.addKidRow();
     } else {
@@ -1350,6 +1453,26 @@ class CaprinApp {
     });
   }
 
+  editReproduction(eventId) {
+    const event = data.getReproductionEvent(eventId);
+    if (!event) return;
+
+    this.editingReproId = eventId;
+    this.resetForm('reproductionForm');
+    this.populateAnimalSelect('reproFemale', 'F');
+    this.populateAnimalSelect('reproMale', 'M');
+    document.getElementById('reproModalTitle').textContent = 'Modifier un événement de reproduction';
+
+    document.getElementById('reproType').value = event.type;
+    this.updateReproFields(event.type);
+    document.getElementById('reproFemale').value = event.femaleId || '';
+    document.getElementById('reproMale').value = event.maleId || '';
+    document.getElementById('reproDate').value = event.date || '';
+    document.getElementById('reproNotes').value = event.notes || '';
+
+    this.openModal('reproductionModal');
+  }
+
   saveReproduction() {
     const type = document.getElementById('reproType').value;
     const femaleId = document.getElementById('reproFemale').value;
@@ -1364,6 +1487,16 @@ class CaprinApp {
       notes: document.getElementById('reproNotes').value.trim(),
       kidIds: []
     };
+
+    // En modification, on ne touche ni aux chevreaux ni à leurs fiches
+    if (this.editingReproId) {
+      const { kidIds, ...sansChevreaux } = event;
+      data.updateReproductionEvent(this.editingReproId, sansChevreaux);
+      this.editingReproId = null;
+      this.closeAllModals();
+      this.refresh();
+      return;
+    }
 
     if (type === 'mise-bas') {
       const rows = [...document.querySelectorAll('.kid-row')];

@@ -293,6 +293,18 @@ class CaprinData {
     return event;
   }
 
+  updateHealthEvent(id, updates) {
+    const index = this.health.findIndex(h => h.id === id);
+    if (index === -1) return;
+    this.health[index] = { ...this.health[index], ...updates };
+    this.saveHealth();
+    return this.health[index];
+  }
+
+  getHealthEvent(id) {
+    return this.health.find(h => h.id === id);
+  }
+
   deleteHealthEvent(id) {
     this.health = this.health.filter(h => h.id !== id);
     this.saveHealth();
@@ -342,6 +354,18 @@ class CaprinData {
     });
     this.saveProduction();
     return saved;
+  }
+
+  updateProduction(id, updates) {
+    const index = this.production.findIndex(p => p.id === id);
+    if (index === -1) return;
+    this.production[index] = { ...this.production[index], ...updates };
+    this.saveProduction();
+    return this.production[index];
+  }
+
+  getProduction(id) {
+    return this.production.find(p => p.id === id);
   }
 
   deleteProduction(id) {
@@ -416,6 +440,18 @@ class CaprinData {
     return entry;
   }
 
+  updateWeight(id, updates) {
+    const index = this.weights.findIndex(w => w.id === id);
+    if (index === -1) return;
+    this.weights[index] = { ...this.weights[index], ...updates, weight: parseFloat(updates.weight) };
+    this.saveWeights();
+    return this.weights[index];
+  }
+
+  getWeight(id) {
+    return this.weights.find(w => w.id === id);
+  }
+
   deleteWeight(id) {
     this.weights = this.weights.filter(w => w.id !== id);
     this.saveWeights();
@@ -456,6 +492,18 @@ class CaprinData {
     this.reproduction.push(event);
     this.saveReproduction();
     return event;
+  }
+
+  updateReproductionEvent(id, updates) {
+    const index = this.reproduction.findIndex(r => r.id === id);
+    if (index === -1) return;
+    this.reproduction[index] = { ...this.reproduction[index], ...updates };
+    this.saveReproduction();
+    return this.reproduction[index];
+  }
+
+  getReproductionEvent(id) {
+    return this.reproduction.find(r => r.id === id);
   }
 
   deleteReproductionEvent(id) {
