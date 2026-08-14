@@ -218,10 +218,11 @@ class CaprinApp {
       }
       case 'goto-reminders': this.switchPage('reminders'); break;
       case 'seed-herd': {
-        const { animalsAdded, weightsAdded } = Seed.apply();
-        alert(animalsAdded || weightsAdded
-          ? `${animalsAdded} caprin(s) et ${weightsAdded} pesée(s) importés du tableur.`
-          : 'Vos caprins du tableur sont déjà présents.');
+        const a = Seed.apply();
+        const total = a.animals + a.weights + a.health + a.reproduction;
+        alert(total
+          ? `Import terminé :\n${a.animals} caprin(s)\n${a.weights} pesée(s)\n${a.health} soin(s)\n${a.reproduction} saillie(s)`
+          : 'Toutes les données de référence sont déjà présentes.');
         this.refresh();
         break;
       }
