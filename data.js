@@ -799,15 +799,27 @@ class CaprinData {
     return this.getActiveAnimals().filter(a => !sick.has(a.id)).length;
   }
 
-  // Dernières purges et vermifuges.
+  // Dernière purge de chaque animal, une seule ligne par bête: c'est
+  // l'ancienneté du dernier traitement qui indique qui doit repasser,
+  // pas l'historique complet.
+  //
   // Les soins repris des rapports bivatec sont enregistrés en "traitement"
   // avec le produit dans la description: on les rattrape par mot-clé, sans
   // quoi seules les saisies faites depuis l'application apparaîtraient.
-  getRecentDewormings(limit = 6) {
+  getRecentDewormings(limit = 10) {
     const produits = /purge|vermifug|panacur|ivomec|longicine/i;
+    const derniere = new Map();
 
-    return this.health
+    this.health
       .filter(h => h.type === 'purge' || produits.test(h.description || ''))
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+      .forEach(h => {
+        // La liste est triée du plus récent au plus ancien: la première
+        // occurrence rencontrée pour un animal est donc la bonne
+        if (!derniere.has(h.animalId)) derniere.set(h.animalId, h);
+      });
+
+    return [...derniere.values()]
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       .slice(0, limit)
       .map(h => {

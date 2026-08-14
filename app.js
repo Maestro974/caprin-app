@@ -317,7 +317,7 @@ class CaprinApp {
       `
       : '';
 
-    const purges = data.getRecentDewormings(6);
+    const purges = data.getRecentDewormings();
     document.getElementById('dashboardPurges').innerHTML = purges.length
       ? `<div class="purge-list">
           ${purges.map(p => `
