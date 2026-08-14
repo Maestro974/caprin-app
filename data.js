@@ -102,6 +102,7 @@ class CaprinData {
     this.production = this.load('production');
     this.reproduction = this.load('reproduction');
     this.weights = this.load('weights');
+    this.photos = this.load('photos');
     this.dismissed = this.load('dismissedReminders');
     this.supplements = this.loadSupplements();
     this.migrate();
@@ -192,6 +193,7 @@ class CaprinData {
     this.health.forEach(h => { if (h.animalId === oldId) h.animalId = newId; });
     this.production.forEach(p => { if (p.animalId === oldId) p.animalId = newId; });
     this.weights.forEach(w => { if (w.animalId === oldId) w.animalId = newId; });
+    this.photos.forEach(p => { if (p.id === oldId) p.id = newId; });
     this.reproduction.forEach(r => {
       if (r.femaleId === oldId) r.femaleId = newId;
       if (r.maleId === oldId) r.maleId = newId;
@@ -205,6 +207,7 @@ class CaprinData {
     this.saveProduction();
     this.saveWeights();
     this.saveReproduction();
+    this.savePhotos();
   }
 
   deleteAnimal(id) {
@@ -216,6 +219,7 @@ class CaprinData {
     });
     this.saveAnimals();
     this.saveWeights();
+    this.deletePhoto(id);
   }
 
   getAnimal(id) {
@@ -580,6 +584,35 @@ class CaprinData {
       .sort((a, b) => a.date.localeCompare(b.date));
   }
 
+  // ---------- Photos ----------
+  // Stockées à part des fiches: une photo pèse bien plus qu'une fiche, et
+  // les mélanger ferait grossir inutilement le document synchronisé des
+  // animaux. L'identifiant de la photo est celui de l'animal.
+  savePhotos() {
+    this.persist('photos', this.photos);
+  }
+
+  getPhoto(animalId) {
+    const entry = this.photos.find(p => p.id === animalId);
+    return entry ? entry.dataUrl : null;
+  }
+
+  setPhoto(animalId, dataUrl) {
+    const existing = this.photos.find(p => p.id === animalId);
+    if (existing) {
+      existing.dataUrl = dataUrl;
+      existing.updatedAt = new Date().toISOString();
+    } else {
+      this.photos.push({ id: animalId, dataUrl, updatedAt: new Date().toISOString() });
+    }
+    this.savePhotos();
+  }
+
+  deletePhoto(animalId) {
+    this.photos = this.photos.filter(p => p.id !== animalId);
+    this.savePhotos();
+  }
+
   // ---------- Rations alimentaires ----------
   loadSupplements() {
     try {
@@ -759,6 +792,7 @@ class CaprinData {
       production: this.production,
       reproduction: this.reproduction,
       weights: this.weights,
+      photos: this.photos,
       supplements: this.supplements
     };
   }
@@ -769,6 +803,7 @@ class CaprinData {
     if (data.production) this.production = data.production;
     if (data.reproduction) this.reproduction = data.reproduction;
     if (data.weights) this.weights = data.weights;
+    if (data.photos) this.photos = data.photos;
     if (data.supplements) this.supplements = data.supplements;
 
     this.saveAnimals();
@@ -776,6 +811,7 @@ class CaprinData {
     this.saveProduction();
     this.saveReproduction();
     this.saveWeights();
+    this.savePhotos();
     this.saveSupplements();
   }
 
@@ -785,6 +821,7 @@ class CaprinData {
     this.production = [];
     this.reproduction = [];
     this.weights = [];
+    this.photos = [];
     this.dismissed = [];
     localStorage.clear();
     localStorage.setItem('schemaVersion', String(SCHEMA_VERSION));

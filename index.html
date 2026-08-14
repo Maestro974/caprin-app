@@ -161,6 +161,7 @@
         <div class="filter-box">
           <select id="healthFilter">
             <option value="">Tous les événements</option>
+            <option value="purge">Purge / Vermifuge</option>
             <option value="vaccination">Vaccination</option>
             <option value="traitement">Traitement</option>
             <option value="observation">Observation</option>
@@ -339,6 +340,7 @@
             <label>Type d'événement *</label>
             <select id="healthType" required>
               <option value="">Sélectionner</option>
+              <option value="purge">Purge / Vermifuge</option>
               <option value="vaccination">Vaccination</option>
               <option value="traitement">Traitement</option>
               <option value="observation">Observation</option>
@@ -559,6 +561,9 @@
         </form>
       </div>
     </div>
+
+    <!-- Sélecteur de photo, déclenché depuis la fiche animal -->
+    <input type="file" id="photoInput" accept="image/*" hidden>
 
     <!-- Detail Modal -->
     <div id="detailModal" class="modal">

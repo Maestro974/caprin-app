@@ -61,8 +61,14 @@ Vous pouvez ajouter vos propres compléments, en supprimer, et revenir à tout m
 > Les seuils de 30 kg et 40 kg sont une interprétation : dans le tableur, la vitamine et le bicarbonate étaient saisis à la main, sans formule. Ils reproduisent les valeurs relevées et restent ajustables.
 
 ### 🏥 Santé
-- Vaccinations, traitements, observations, visites vétérinaires
+- Purges/vermifuges, vaccinations, traitements, observations, visites vétérinaires
+- Saisie directe depuis la fiche d'un caprin, animal déjà sélectionné
 - Suivi des coûts
+
+### 📷 Photos
+Une photo par caprin, prise depuis l'appareil ou choisie dans la galerie. Elle apparaît en vignette dans la liste et en grand sur la fiche.
+
+Les images sont redimensionnées à 640 px et recompressées en JPEG avant enregistrement (≈ 40 à 60 Ko chacune) : une photo de téléphone brute dépasserait la capacité du navigateur. Elles sont stockées à part des fiches, pour que le document synchronisé des animaux reste léger.
 
 ### 📤 Sorties du troupeau
 Vendu, mort, abattu ou perdu, avec date, motif et prix. L'animal quitte les statistiques et les rappels, mais sa fiche et son historique restent consultables. La sortie est réversible.

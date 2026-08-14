@@ -22,6 +22,7 @@ const SYNC_KEYS = {
   production: 'production',
   reproduction: 'reproduction',
   weights: 'weights',
+  photos: 'photos',
   supplements: 'supplements',
   dismissedReminders: 'dismissed'
 };

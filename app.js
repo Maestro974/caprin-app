@@ -6,6 +6,14 @@ const REMINDER_ICONS = {
   'vaccination': '💉'
 };
 
+const HEALTH_LABELS = {
+  purge: 'Purge / Vermifuge',
+  vaccination: 'Vaccination',
+  traitement: 'Traitement',
+  observation: 'Observation',
+  'visite-vet': 'Visite vétérinaire'
+};
+
 const EXIT_LABELS = {
   vendu: 'Vendu',
   mort: 'Mort',
@@ -61,11 +69,13 @@ class CaprinApp {
     });
 
     // Santé
-    document.getElementById('addHealthBtn').addEventListener('click', () => {
-      this.resetForm('healthForm');
-      this.populateAnimalSelect('healthAnimal');
-      this.setToday('healthDate');
-      this.openModal('healthModal');
+    document.getElementById('addHealthBtn').addEventListener('click', () => this.openHealthModal());
+
+    // Photos
+    document.getElementById('photoInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      e.target.value = '';        // permet de resélectionner le même fichier
+      if (file) this.savePhoto(file);
     });
     document.getElementById('healthForm').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -201,6 +211,12 @@ class CaprinApp {
       case 'animal-exit': this.openExitModal(id); break;
       case 'animal-return': this.cancelExit(id); break;
       case 'add-weight': this.openWeightModal(id); break;
+      case 'add-health': this.openHealthModal(id); break;
+      case 'add-photo':
+        this.photoForAnimalId = id;
+        document.getElementById('photoInput').click();
+        break;
+      case 'delete-photo': this.removePhoto(id); break;
       case 'delete-weight': this.deleteWeight(id, element.dataset.animal); break;
       case 'delete-health': this.deleteHealthEvent(id); break;
       case 'delete-production': this.deleteProduction(id); break;
@@ -402,11 +418,17 @@ class CaprinApp {
       const id = escapeHtml(animal.id);
       const weight = data.getLatestWeight(animal.id);
       const children = data.getChildren(animal.id).length;
+      const photo = data.getPhoto(animal.id);
 
       return `
         <div class="animal-card ${animal.exitDate ? 'exited' : ''}" data-action="animal-detail" data-id="${id}">
           <div class="animal-header">
-            <span class="animal-name">${escapeHtml(animal.name)}</span>
+            <span class="animal-name">
+              ${photo
+                ? `<img class="animal-thumb" src="${photo}" alt="">`
+                : `<span class="animal-thumb animal-thumb-empty">${animal.gender === 'F' ? '🐐' : '🐏'}</span>`}
+              ${escapeHtml(animal.name)}
+            </span>
             <span class="animal-gender">${animal.gender === 'F' ? '🐐' : '🐏'}</span>
           </div>
           ${animal.exitDate ? `<div class="exit-badge">📤 ${escapeHtml(EXIT_LABELS[animal.exitReason] || animal.exitReason)} le ${formatDate(animal.exitDate)}</div>` : ''}
@@ -447,8 +469,22 @@ class CaprinApp {
       ? `<span class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(parent.id)}">${escapeHtml(parent.name)}</span>`
       : `<span class="pedigree-empty">${role} inconnu${role === 'Mère' ? 'e' : ''}</span>`;
 
+    const photo = data.getPhoto(animalId);
+
     document.getElementById('detailContent').innerHTML = `
       <h2>${animal.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(animal.name)}</h2>
+
+      <div class="photo-block">
+        ${photo
+          ? `<img class="animal-photo" src="${photo}" alt="Photo de ${escapeHtml(animal.name)}">`
+          : `<div class="animal-photo animal-photo-empty">${animal.gender === 'F' ? '🐐' : '🐏'}</div>`}
+        <div class="photo-actions">
+          <button class="btn btn-secondary btn-small" data-action="add-photo" data-id="${id}">
+            📷 ${photo ? 'Changer la photo' : 'Ajouter une photo'}
+          </button>
+          ${photo ? `<button class="btn btn-danger btn-small" data-action="delete-photo" data-id="${id}">Supprimer</button>` : ''}
+        </div>
+      </div>
       ${animal.exitDate ? `<div class="exit-banner">📤 Sorti du troupeau le ${formatDate(animal.exitDate)} — ${escapeHtml(EXIT_LABELS[animal.exitReason] || animal.exitReason)}${animal.exitPrice ? ` (${animal.exitPrice} €)` : ''}${animal.exitNotes ? `<br><small>${escapeHtml(animal.exitNotes)}</small>` : ''}</div>` : ''}
 
       <div class="detail-block">
@@ -496,12 +532,17 @@ class CaprinApp {
           `).join('')}
         </div>` : ''}
 
-      <h3>🏥 Santé (${health.length})</h3>
+      <div class="detail-heading">
+        <h3>🏥 Santé (${health.length})</h3>
+        <button class="btn btn-primary btn-small" data-action="add-health" data-id="${id}">+ Soin</button>
+      </div>
       ${health.length
         ? health.map(h => `
             <div class="detail-item">
-              <strong>${escapeHtml(h.description)}</strong> — ${escapeHtml(h.type)}
+              <strong>${escapeHtml(h.description)}</strong>
+              <span class="health-tag ${escapeHtml(h.type)}">${escapeHtml(HEALTH_LABELS[h.type] || h.type)}</span>
               <br><small>${formatDate(h.date)}${h.cost ? ` · ${h.cost} €` : ''}</small>
+              ${h.notes ? `<br><small>${escapeHtml(h.notes)}</small>` : ''}
             </div>
           `).join('')
         : '<p class="empty-message">Aucun événement de santé</p>'}
@@ -687,7 +728,73 @@ class CaprinApp {
     this.refresh();
   }
 
+  // ---------- Photos ----------
+  // Redimensionnée avant stockage: une photo de téléphone pèse plusieurs
+  // méga-octets, bien au-delà de ce que le navigateur et la synchronisation
+  // peuvent encaisser.
+  readPhoto(file, maxSize = 640, quality = 0.7) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Fichier illisible.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Ce fichier n'est pas une image valide."));
+        img.onload = () => {
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  savePhoto(file) {
+    const animalId = this.photoForAnimalId;
+    if (!animalId) return;
+
+    this.readPhoto(file)
+      .then(dataUrl => {
+        data.setPhoto(animalId, dataUrl);
+        this.showAnimalDetail(animalId);
+        this.renderAnimals();
+      })
+      .catch(err => {
+        // Le quota du navigateur est la limite la plus courante ici
+        const plein = err && err.name === 'QuotaExceededError';
+        alert(plein
+          ? "Plus assez de place pour enregistrer cette photo. Supprimez-en quelques-unes."
+          : `Photo non enregistrée : ${err.message}`);
+      });
+  }
+
+  removePhoto(animalId) {
+    if (confirm('Supprimer la photo de ce caprin ?')) {
+      data.deletePhoto(animalId);
+      this.showAnimalDetail(animalId);
+      this.renderAnimals();
+    }
+  }
+
   // ---------- Santé ----------
+  // Ouvre la saisie d'un soin, éventuellement depuis la fiche d'un animal
+  openHealthModal(animalId = null) {
+    this.healthForAnimalId = animalId;
+    this.resetForm('healthForm');
+    this.populateAnimalSelect('healthAnimal');
+    this.setToday('healthDate');
+
+    if (animalId) {
+      document.getElementById('healthAnimal').value = animalId;
+      this.closeModal('detailModal');
+    }
+    this.openModal('healthModal');
+  }
+
   renderHealth(typeFilter = '') {
     const list = document.getElementById('healthList');
     let events = [...data.health];
@@ -705,7 +812,7 @@ class CaprinApp {
       return `
         <div class="health-item ${escapeHtml(event.type)}">
           <div class="health-header">
-            <span class="health-type">${escapeHtml(event.type.toUpperCase())}</span>
+            <span class="health-type">${escapeHtml(HEALTH_LABELS[event.type] || event.type)}</span>
             <span class="health-date">${formatDate(event.date)}</span>
           </div>
           <div class="health-description">${escapeHtml(event.description)}</div>
@@ -729,8 +836,13 @@ class CaprinApp {
       notes: document.getElementById('healthNotes').value.trim()
     });
 
+    const retour = this.healthForAnimalId;
+    this.healthForAnimalId = null;
     this.closeAllModals();
     this.refresh();
+
+    // Saisi depuis une fiche: on y revient pour enchaîner
+    if (retour) this.showAnimalDetail(retour);
   }
 
   deleteHealthEvent(eventId) {
