@@ -1611,6 +1611,15 @@ function closeModal(modalId) {
 // Initialize app
 const app = new CaprinApp();
 
+// Demande au navigateur de ne pas purger nos données lorsqu'il fait de la
+// place. Sans cela, le mot de passe et les données locales peuvent
+// disparaître entre deux ouvertures sur mobile.
+if (navigator.storage && navigator.storage.persist) {
+  navigator.storage.persisted()
+    .then(dejaPersistant => dejaPersistant || navigator.storage.persist())
+    .catch(() => { /* non supporté: le cookie prend le relais */ });
+}
+
 // Écran d'accès, troupeau du tableur au premier lancement, puis synchronisation
 Lock.guard();
 Seed.autoApply();
