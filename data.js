@@ -803,17 +803,14 @@ class CaprinData {
   // l'ancienneté du dernier traitement qui indique qui doit repasser,
   // pas l'historique complet.
   //
-  // Les soins repris des rapports bivatec sont enregistrés en "traitement"
-  // avec le produit dans la description: on les rattrape par mot-clé, sans
-  // quoi seules les saisies faites depuis l'application apparaîtraient.
-  // La liste ne retient que des antiparasitaires: tout autre traitement
-  // relève de la section Santé, pas du suivi des purges.
+  // Seule la catégorie fait foi: deviner d'après le libellé du produit
+  // menait à des classements erronés. Un soin doit donc être saisi avec
+  // le type "Purge / Vermifuge" pour apparaître ici.
   getRecentDewormings(limit = 10) {
-    const produits = /purge|vermifug|panacur|ivomec/i;
     const derniere = new Map();
 
     this.health
-      .filter(h => h.type === 'purge' || produits.test(h.description || ''))
+      .filter(h => h.type === 'purge')
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       .forEach(h => {
         // La liste est triée du plus récent au plus ancien: la première

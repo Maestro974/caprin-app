@@ -331,7 +331,10 @@ class CaprinApp {
             </div>
           `).join('')}
         </div>`
-      : '<p class="empty-message">Aucune purge enregistrée</p>';
+      : `<p class="empty-message">
+           Aucune purge enregistrée. Saisissez un soin avec le type
+           « Purge / Vermifuge » pour le voir apparaître ici.
+         </p>`;
 
     const events = data.getRecentEvents(8);
     document.getElementById('recentEvents').innerHTML = events.length
