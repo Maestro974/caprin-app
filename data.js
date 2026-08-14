@@ -806,8 +806,10 @@ class CaprinData {
   // Les soins repris des rapports bivatec sont enregistrés en "traitement"
   // avec le produit dans la description: on les rattrape par mot-clé, sans
   // quoi seules les saisies faites depuis l'application apparaîtraient.
+  // La liste ne retient que des antiparasitaires: tout autre traitement
+  // relève de la section Santé, pas du suivi des purges.
   getRecentDewormings(limit = 10) {
-    const produits = /purge|vermifug|panacur|ivomec|longicine/i;
+    const produits = /purge|vermifug|panacur|ivomec/i;
     const derniere = new Map();
 
     this.health
