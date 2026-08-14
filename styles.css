@@ -56,8 +56,15 @@ body {
   font-weight: bold;
 }
 
+/* Logo: photo recadrée sur la tête, présentée en médaillon */
 .logo-icon {
-  font-size: 2em;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  flex-shrink: 0;
 }
 
 .nav-menu {
@@ -1321,9 +1328,12 @@ body {
 }
 
 .lock-logo {
-  font-size: 3.5em;
-  line-height: 1;
-  margin-bottom: 10px;
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+  border-radius: 12px;
+  margin-bottom: 18px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
 }
 
 .lock-box h1 {

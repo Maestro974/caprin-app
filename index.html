@@ -4,13 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CaprinTrack - Gestion d'élevage de caprins</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="logo-icon.jpg">
+  <meta name="theme-color" content="#8b5cf6">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <!-- Écran d'accès, affiché tant que le mot de passe n'est pas saisi -->
   <div id="lockScreen" class="lock-screen" hidden>
     <form class="lock-box" id="lockForm">
-      <div class="lock-logo">🐐</div>
+      <img class="lock-logo" src="logo.jpg" alt="CaprinTrack — La Réunion">
       <h1>CaprinTrack</h1>
       <p>Saisissez le mot de passe pour accéder à l'élevage.</p>
       <input type="password" id="lockPassword" placeholder="Mot de passe" autocomplete="current-password" required>
@@ -24,7 +27,7 @@
     <nav class="navbar">
       <div class="nav-container">
         <div class="nav-logo">
-          <span class="logo-icon">🐐</span>
+          <img class="logo-icon" src="logo-icon.jpg" alt="">
           <span>CaprinTrack</span>
           <span id="syncStatus" class="sync-status"></span>
         </div>
