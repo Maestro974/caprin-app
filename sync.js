@@ -37,7 +37,14 @@ const Sync = {
   unsubscribers: [],
 
   init() {
-    if (!FIREBASE_CONFIG || !FIREBASE_CONFIG.apiKey || String(FIREBASE_CONFIG.apiKey).includes('…')) {
+    // Le serveur signale une clé inutilisable: on l'affiche telle quelle
+    // plutôt que de laisser Firebase échouer avec un message obscur
+    if (typeof window !== 'undefined' && window.FIREBASE_CONFIG_ERROR) {
+      this.error = window.FIREBASE_CONFIG_ERROR;
+      this.setStatus('error');
+      return;
+    }
+    if (!FIREBASE_CONFIG || !FIREBASE_CONFIG.apiKey) {
       this.setStatus('unconfigured');
       return;
     }
