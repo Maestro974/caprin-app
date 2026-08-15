@@ -133,6 +133,22 @@ Au premier lancement sur un appareil vierge, les caprins du classeur *Calcul ali
 - LocalStorage pour la persistance
 - Un serveur Node minimal (`server.js`) uniquement pour l'hébergement
 
+## 🧑‍💻 Reprendre le développement
+
+```bash
+git clone https://github.com/Maestro974/caprin-app.git
+cd caprin-app
+npm start
+```
+
+Aucune dépendance à installer, aucune étape de build. Sans variable
+d'environnement, l'application démarre en local seul : ni synchronisation, ni
+mot de passe — c'est le mode recommandé pour développer.
+
+Le fichier [CLAUDE.md](CLAUDE.md) contient le contexte du projet : architecture,
+décisions prises, pièges rencontrés et points en attente. Claude Code le lit
+automatiquement au démarrage.
+
 ## 📋 Utilisation locale
 
 Ouvrez `index.html` dans votre navigateur — aucune installation nécessaire.

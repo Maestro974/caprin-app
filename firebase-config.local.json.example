@@ -1,0 +1,4 @@
+{
+  "_lisez_moi": "Copiez ce fichier en 'firebase-config.local.json' pour brancher le serveur local sur Firebase. ATTENTION: il fait alors écrire vos essais dans la base de PRODUCTION. À n'utiliser que pour diagnostiquer la synchronisation, et à supprimer ensuite. Le fichier est ignoré par git.",
+  "apiKey": "COLLEZ_ICI_LA_CLE_DU_PROJET_FIREBASE"
+}
