@@ -26,7 +26,6 @@ Interface, libellés et commentaires de code sont **en français**.
 | `charts.js` | Graphiques SVG maison + `escapeHtml` |
 | `sync.js` | Réplication Firestore |
 | `lock.js` | Verrou par mot de passe |
-| `seed.js` | Troupeau de référence importé du tableur et des rapports PDF |
 | `server.js` | Serveur statique + injection de la configuration |
 
 **Toutes les écritures passent par `data.persist()`**, qui écrit dans
@@ -80,29 +79,9 @@ Firestore, projet `caprin-app`, collection `troupeau`. Un document par type de
 données (`animals`, `health`, `production`, `reproduction`, `weights`, `photos`,
 `supplements`, `dismissedReminders`), chacun contenant `{ items: [...] }`.
 
-- Au **premier échange** d'un appareil, local et distant sont fusionnés par
-  identifiant, pour ne rien perdre de ce qui a été saisi hors ligne.
-- **Ensuite le cloud fait foi**, sinon les suppressions ne se propageraient
-  jamais.
-- En cas d'écriture simultanée, la dernière l'emporte.
-
-Les identifiants des enregistrements doivent donc rester **stables** : c'est ce
-qui permet la fusion et l'idempotence de l'import (`seed.js`).
-
-### Règles Firestore actuelles
-
-```
-match /troupeau/{document=**} { allow read, write: if true; }
-```
-
-**Accès ouvert** : qui dispose de la clé, visible dans le navigateur, peut lire
-et écrire. Le mot de passe ne masque que l'interface, il ne protège pas la base.
-
-C'est une dette assumée, décidée pour aller vite. Une authentification par
-e-mail avait été implémentée puis retirée — voir le commit
-`Remplace la connexion par compte par un mot de passe d'accès unique` pour la
-remettre. Elle impose alors des règles `request.auth.uid == userId` et une
-connexion au même compte sur chaque appareil.
+- Les identifiants internes sont stables. Le numéro affiché peut changer.
+- Les saisies passent par `data.change`. La file locale conserve les différences par identifiant. Les écritures sont transactionnelles, avec contrôle des conflits. Les anciennes valeurs locales divergentes sont conservées à part au premier échange.
+- Le verrou partagé agit côté client. Les règles effectivement déployées doivent être vérifiées dans la console. Ne pas utiliser les anciennes règles publiques comme configuration de déploiement.
 
 ## Décisions à ne pas défaire sans raison
 
@@ -119,9 +98,7 @@ connexion au même compte sur chaque appareil.
   et redimensionnées à 640 px avant enregistrement. Un document Firestore est
   limité à 1 Mo : au-delà d'une vingtaine de photos, il faudra passer sur un
   stockage dédié.
-- **`seed.js` est versionné par `SEED_VERSION`.** L'augmenter rejoue l'import
-  sur les appareils déjà équipés ; l'import est idempotent grâce aux
-  identifiants stables.
+- Le tableur historique ne doit plus être servi ni réimporté au démarrage. Le vermifuge du tableur est exclu de la distribution quotidienne.
 
 ## Environnement de développement (Windows)
 

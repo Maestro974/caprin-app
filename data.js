@@ -2,12 +2,40 @@
 const GESTATION_DAYS = 150;        // durée moyenne de gestation d'une chèvre
 const DIAGNOSTIC_DAYS = 35;        // échographie / diagnostic de gestation
 const DRYING_OFF_DAYS = 90;        // tarissement, ~60 jours avant la mise bas
-const OVERDUE_DAYS = 170;          // au-delà, la mise bas aurait dû avoir lieu
 const MIN_BIRTH_DAYS = 90;         // en deçà, la mise bas relève d'une gestation antérieure
 const ABANDONED_DAYS = 365;        // accouplement trop ancien: on cesse d'alerter
 const VACCINATION_INTERVAL = 365;  // rappel annuel
 
 const SCHEMA_VERSION = 2;
+const COLLECTIONS = {
+  animals: 'animals', health: 'health', production: 'production',
+  reproduction: 'reproduction', weights: 'weights', photos: 'photos',
+  supplements: 'supplements', dismissedReminders: 'dismissed'
+};
+
+function isValidDate(value) {
+  const d = parseDate(value);
+  return !!d && toISODate(d) === value;
+}
+
+function animalNumber(animal) {
+  return animal.number || animal.id;
+}
+
+function milkTotal(entries) {
+  return entries.reduce((sum, p) => sum + Math.round(1000 * Number(p.quantity)), 0) / 1000;
+}
+
+function litres(value) {
+  return value.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 3 }) + ' L';
+}
+
+function byLatest(a, b) {
+  return (b.date || '').localeCompare(a.date || '') ||
+    (b.time || '').localeCompare(a.time || '') ||
+    (b.createdAt || '').localeCompare(a.createdAt || '');
+}
+
 
 // Rations reprises du classeur "Calcul alimentation Cabris".
 // Les deux formules du tableur sont proportionnelles au poids:
@@ -97,6 +125,7 @@ function formatDate(str) {
 // Data Management avec localStorage
 class CaprinData {
   constructor() {
+    this.unreadable = new Set();
     this.animals = this.load('animals');
     this.health = this.load('health');
     this.production = this.load('production');
@@ -105,13 +134,22 @@ class CaprinData {
     this.photos = this.load('photos');
     this.dismissed = this.load('dismissedReminders');
     this.supplements = this.loadSupplements();
-    this.migrate();
+    if (!this.unreadable.size) {
+      try { this.migrate(); }
+      catch { this.unreadable.add('schemaVersion'); }
+    }
   }
 
   load(key) {
     try {
-      return JSON.parse(localStorage.getItem(key)) || [];
+      const raw = localStorage.getItem(key);
+      if (raw === null) return [];
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list) || list.some(x => key === 'dismissedReminders'
+        ? typeof x !== 'string' : !x || typeof x !== 'object')) throw new Error('Format inconnu');
+      return list;
     } catch (e) {
+      this.unreadable.add(key);
       console.error(`Données illisibles pour "${key}"`, e);
       return [];
     }
@@ -121,10 +159,49 @@ class CaprinData {
   // source de travail, et `onChange` permet à la synchronisation cloud
   // de répliquer la modification sans que le reste du code s'en occupe.
   persist(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
-    if (typeof this.onChange === 'function' && !this.applyingRemote) {
-      this.onChange(key, value);
+    if (this.staged) {
+      this.staged.set(key, value);
+      return;
     }
+    this.commit(new Map([[key, value]]));
+  }
+
+  // Un seul enregistrement par catégorie, même pour une portée ou un soin collectif.
+  change(work) {
+    if (this.staged) return work();
+    const before = this.exportData();
+    this.staged = new Map();
+    try {
+      const result = work();
+      this.commit(this.staged, before);
+      return result;
+    } catch (error) {
+      for (const [key, prop] of Object.entries(COLLECTIONS)) this[prop] = before[key];
+      throw error;
+    } finally {
+      this.staged = null;
+    }
+  }
+
+  commit(changes, before) {
+    if (!changes.size) return;
+    if (this.unreadable.size) throw new Error('Stockage local illisible. Sauvegardez cet appareil avant de poursuivre.');
+    const previous = new Map();
+    try {
+      const writes = new Map([...changes].map(([key, value]) => [key, JSON.stringify(value)]));
+      if (this.prepareSync) this.prepareSync(changes, writes, before);
+      for (const [key, value] of writes) {
+        previous.set(key, localStorage.getItem(key));
+        localStorage.setItem(key, value);
+      }
+    } catch (error) {
+      for (const [key, value] of [...previous].reverse()) {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      }
+      throw error;
+    }
+    this.onChange?.(changes);
   }
 
   // Migration des données enregistrées par les versions précédentes
@@ -166,6 +243,7 @@ class CaprinData {
 
   addAnimal(animal) {
     animal.id = animal.id || this.newId();
+    if (this.animalIdExists(animal.id)) throw new Error('Numéro déjà utilisé ou lié à un historique.');
     animal.createdAt = new Date().toISOString();
     if (animal.motherId === undefined) animal.motherId = null;
     if (animal.fatherId === undefined) animal.fatherId = null;
@@ -179,62 +257,50 @@ class CaprinData {
     const index = this.animals.findIndex(a => a.id === id);
     if (index === -1) return;
 
-    // Si l'identifiant change, on répercute sur tout ce qui y fait référence
-    if (updates.id && updates.id !== id) {
-      this.reassignAnimalId(id, updates.id);
+    // L'identifiant des fiches existantes reste la clé des historiques.
+    const number = updates.number || updates.id;
+    if (number && number !== animalNumber(this.animals[index]) && this.animalIdExists(number, id)) {
+      throw new Error('Ce numéro est déjà utilisé ou lié à un historique.');
     }
-
-    this.animals[index] = { ...this.animals[index], ...updates };
+    this.animals[index] = { ...this.animals[index], ...updates, id };
+    if (number) this.animals[index].number = number;
     this.saveAnimals();
     return this.animals[index];
   }
 
-  reassignAnimalId(oldId, newId) {
-    this.health.forEach(h => { if (h.animalId === oldId) h.animalId = newId; });
-    this.production.forEach(p => { if (p.animalId === oldId) p.animalId = newId; });
-    this.weights.forEach(w => { if (w.animalId === oldId) w.animalId = newId; });
-    this.photos.forEach(p => { if (p.id === oldId) p.id = newId; });
-    this.reproduction.forEach(r => {
-      if (r.femaleId === oldId) r.femaleId = newId;
-      if (r.maleId === oldId) r.maleId = newId;
-      if (r.kidIds) r.kidIds = r.kidIds.map(k => (k === oldId ? newId : k));
-    });
-    this.animals.forEach(a => {
-      if (a.motherId === oldId) a.motherId = newId;
-      if (a.fatherId === oldId) a.fatherId = newId;
-    });
-    this.saveHealth();
-    this.saveProduction();
-    this.saveWeights();
-    this.saveReproduction();
-    this.savePhotos();
-  }
-
-  deleteAnimal(id) {
-    this.animals = this.animals.filter(a => a.id !== id);
-    this.weights = this.weights.filter(w => w.animalId !== id);
-    this.animals.forEach(a => {
-      if (a.motherId === id) a.motherId = null;
-      if (a.fatherId === id) a.fatherId = null;
-    });
-    this.saveAnimals();
-    this.saveWeights();
-    this.deletePhoto(id);
+  // Interdit à un parent d'être son propre descendant, même indirectement.
+  wouldCycle(id, parentIds) {
+    const stack = parentIds.filter(Boolean);
+    const seen = new Set();
+    while (stack.length) {
+      const next = stack.pop();
+      if (next === id) return true;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      const parent = this.getAnimal(next);
+      if (parent) stack.push(...[parent.motherId, parent.fatherId].filter(Boolean));
+    }
+    return false;
   }
 
   getAnimal(id) {
     return this.animals.find(a => a.id === id);
   }
 
-  animalIdExists(id) {
-    return this.animals.some(a => a.id === id);
+  animalIdExists(id, except = null) {
+    if (this.animals.some(a => a.id !== except && (a.id === id || a.number === id))) return true;
+    if (id === except) return false;
+    return [this.health, this.weights, this.production].some(list => list.some(e => e.animalId === id))
+      || this.photos.some(e => e.id === id)
+      || this.reproduction.some(e => e.femaleId === id || e.maleId === id || e.kidIds?.includes(id))
+      || this.animals.some(a => a.motherId === id || a.fatherId === id);
   }
 
   // Identifiant proposé pour un chevreau: ID de la mère + année + rang.
   // `taken` couvre les identifiants déjà proposés dans le formulaire en cours.
   generateKidId(motherId, birthDate, taken = []) {
     const year = (parseDate(birthDate) || today()).getFullYear().toString().slice(-2);
-    const base = `${motherId}-${year}`;
+    const base = `${this.getAnimal(motherId)?.number || motherId}-${year}`;
     let n = 1;
     while (this.animalIdExists(`${base}-${n}`) || taken.includes(`${base}-${n}`)) n++;
     return `${base}-${n}`;
@@ -321,47 +387,48 @@ class CaprinData {
     this.persist('production', this.production);
   }
 
-  addProduction(prod) {
-    prod.id = this.newId();
-    prod.createdAt = new Date().toISOString();
-    this.production.push(prod);
-    this.saveProduction();
-    return prod;
+  validateMilking(prod, except = null) {
+    if (!Number.isFinite(prod.quantity) || prod.quantity <= 0) throw new Error('Indiquez une quantité positive.');
+    if (!isValidDate(prod.date) || prod.date > toISODate(today())) throw new Error('Vérifiez la date de traite.');
+    const animal = this.getAnimal(prod.animalId);
+    if (!animal || animal.gender !== 'F' || animal.birthDate > prod.date || (animal.exitDate && animal.exitDate < prod.date)) {
+      throw new Error('La chèvre doit être présente à la date de la traite.');
+    }
+    if (!prod.time && except && !this.getProduction(except)?.time) return; // entrée historique
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(prod.time)) throw new Error('Précisez l’heure de traite.');
+    if (this.production.some(p => p.id !== except && p.animalId === prod.animalId && p.date === prod.date && p.time === prod.time)) {
+      throw new Error(`${animal.name} a déjà une traite à ${prod.time} le ${formatDate(prod.date)}. Corrigez la ligne dans l’historique ou changez l’heure.`);
+    }
   }
 
-  // Traite du troupeau: plusieurs animaux pour une même date
+  addProduction(prod) {
+    return this.addProductionBatch(prod.date, [prod])[0];
+  }
+
+  // Une séance ajoute une ligne par chèvre. Une correction vise un id précis.
   addProductionBatch(date, entries) {
-    const saved = [];
-    entries.forEach(entry => {
-      if (!(entry.quantity > 0)) return;
-      // Une seule saisie par animal et par date: on écrase la précédente
-      const existing = this.production.find(p => p.animalId === entry.animalId && p.date === date);
-      if (existing) {
-        existing.quantity = entry.quantity;
-        saved.push(existing);
-      } else {
-        const prod = {
-          id: this.newId(),
-          animalId: entry.animalId,
-          date,
-          quantity: entry.quantity,
-          quality: '',
-          createdAt: new Date().toISOString()
-        };
-        this.production.push(prod);
-        saved.push(prod);
-      }
+    const seen = new Set();
+    const saved = entries.map(entry => {
+      const prod = { quality: '', ...entry, date, id: this.newId(), createdAt: new Date().toISOString() };
+      this.validateMilking(prod);
+      const slot = JSON.stringify([prod.animalId, prod.time]);
+      if (seen.has(slot)) throw new Error('Cette traite figure deux fois dans la saisie.');
+      seen.add(slot);
+      return prod;
     });
+    this.production.push(...saved);
     this.saveProduction();
     return saved;
   }
 
   updateProduction(id, updates) {
     const index = this.production.findIndex(p => p.id === id);
-    if (index === -1) return;
-    this.production[index] = { ...this.production[index], ...updates };
+    if (index === -1) throw new Error('Cette traite n’existe plus. Vérifiez l’historique.');
+    const next = { ...this.production[index], ...updates, id };
+    this.validateMilking(next, id);
+    this.production[index] = next;
     this.saveProduction();
-    return this.production[index];
+    return next;
   }
 
   getProduction(id) {
@@ -374,9 +441,7 @@ class CaprinData {
   }
 
   getProductionByAnimal(animalId) {
-    return this.production
-      .filter(p => p.animalId === animalId)
-      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    return this.production.filter(p => p.animalId === animalId).sort(byLatest);
   }
 
   getProductionOn(date) {
@@ -385,7 +450,7 @@ class CaprinData {
 
   // Total par mois sur les N derniers mois: [{ month: '2026-08', label: 'août', total }]
   getMonthlyProduction(months = 12) {
-    const totals = {};
+    const totals = Object.create(null);
     this.production.forEach(p => {
       const month = (p.date || '').slice(0, 7);
       if (!month) return;
@@ -401,7 +466,7 @@ class CaprinData {
       result.push({
         month,
         label: date.toLocaleDateString('fr-FR', { month: 'short' }),
-        total: Math.round((totals[month] || 0) * 10) / 10
+        total: Math.round((totals[month] || 0) * 1000) / 1000
       });
     }
     return result;
@@ -409,10 +474,10 @@ class CaprinData {
 
   // Meilleures laitières sur une période glissante
   getTopProducers(limit = 5, days = 30) {
-    const since = toISODate(addDays(today(), -days));
-    const totals = {};
+    const since = toISODate(addDays(today(), 1 - days));
+    const totals = Object.create(null);
     this.production.forEach(p => {
-      if ((p.date || '') < since) return;
+      if ((p.date || '') < since || p.date > toISODate(today())) return;
       totals[p.animalId] = (totals[p.animalId] || 0) + parseFloat(p.quantity || 0);
     });
 
@@ -420,7 +485,7 @@ class CaprinData {
       .map(([animalId, total]) => ({
         animalId,
         name: this.getAnimal(animalId)?.name || 'Inconnu',
-        total: Math.round(total * 10) / 10
+        total: Math.round(total * 1000) / 1000
       }))
       .sort((a, b) => b.total - a.total)
       .slice(0, limit);
@@ -519,22 +584,33 @@ class CaprinData {
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
   }
 
-  // Mise bas correspondant à un accouplement. La fenêtre est large:
-  // une mise bas prématurée doit quand même solder le cycle et couper
-  // les rappels, sans qu'une mise bas antérieure ne les coupe à tort.
-  getBirthForMating(mating) {
-    const mated = parseDate(mating.date);
-    if (!mated) return null;
+  // Un événement ne peut solder qu'une saillie. Sans lien explicite
+  // (anciens enregistrements), retenir uniquement la dernière compatible.
+  matingFor(event) {
+    if (!['diagnostic-gestation', 'mise-bas'].includes(event.type)) return null;
+    const min = event.type === 'mise-bas' ? MIN_BIRTH_DAYS : 0;
+    const day = parseDate(event.date);
+    if (!day) return null;
+    const mating = event.matingId ? this.getReproductionEvent(event.matingId)
+      : this.getLastMating(event.femaleId, toISODate(addDays(day, -min)));
+    if (!mating || mating.type !== 'accouplement' || mating.femaleId !== event.femaleId ||
+        mating.date < toISODate(addDays(day, -ABANDONED_DAYS)) ||
+        mating.date > toISODate(addDays(day, -min))) return null;
+    return mating;
+  }
 
-    const from = toISODate(addDays(mated, MIN_BIRTH_DAYS));
-    const to = toISODate(addDays(mated, ABANDONED_DAYS));
+  linkedEvents(mating) {
+    return this.reproduction.filter(r => r.femaleId === mating.femaleId && this.matingFor(r)?.id === mating.id).sort(byLatest);
+  }
 
-    return this.reproduction.find(r =>
-      r.type === 'mise-bas' &&
-      r.femaleId === mating.femaleId &&
-      (r.date || '') >= from &&
-      (r.date || '') <= to
-    );
+  cycleState(mating) {
+    const linked = this.linkedEvents(mating);
+    if (linked.some(r => r.type === 'mise-bas')) return 'birth';
+    if (linked[0]?.result === 'negative') return 'negative';
+    if (this.getLastMating(mating.femaleId)?.id !== mating.id) return 'previous';
+    if (linked[0]?.result === 'positive') return 'positive';
+    if (linked[0] && !linked[0].result) return 'legacy';
+    return 'pending';
   }
 
   // ---------- Rappels ----------
@@ -554,7 +630,7 @@ class CaprinData {
     this.saveDismissed();
   }
 
-  getReminders() {
+  getReminders(includeDismissed = false) {
     const reminders = [];
     const now = today();
 
@@ -573,27 +649,26 @@ class CaprinData {
       });
     };
 
-    // Suivi des gestations à partir des accouplements
-    this.reproduction
-      .filter(r => r.type === 'accouplement')
-      .forEach(mating => {
+    // Seule la saillie la plus récente de chaque femelle alimente son calendrier.
+    const latest = new Map();
+    for (const r of this.reproduction) {
+      if (r.type !== 'accouplement') continue;
+      if (!latest.has(r.femaleId) || r.date > latest.get(r.femaleId).date) latest.set(r.femaleId, r);
+    }
+    latest.forEach(mating => {
         const female = this.getAnimal(mating.femaleId);
         const mated = parseDate(mating.date);
         if (!female || female.exitDate || !mated) return;
 
         // Accouplement resté sans suite depuis plus d'un an: on n'alerte plus
         if (now > addDays(mated, ABANDONED_DAYS)) return;
-        if (this.getBirthForMating(mating)) return;
+        const state = this.cycleState(mating);
+        if (['birth', 'negative', 'previous'].includes(state)) return;
 
         const male = mating.maleId ? this.getAnimal(mating.maleId) : null;
         const withMale = male ? ` (saillie par ${male.name})` : '';
 
-        const diagnosed = this.reproduction.some(r =>
-          r.type === 'diagnostic-gestation' &&
-          r.femaleId === mating.femaleId &&
-          (r.date || '') >= mating.date
-        );
-        if (!diagnosed) {
+        if (state === 'pending') {
           push(`${mating.id}-diagnostic`, addDays(mated, DIAGNOSTIC_DAYS), 'diagnostic', female,
             'Diagnostic de gestation',
             `${DIAGNOSTIC_DAYS} jours après l'accouplement du ${formatDate(mating.date)}${withMale}`);
@@ -601,10 +676,10 @@ class CaprinData {
 
         push(`${mating.id}-tarissement`, addDays(mated, DRYING_OFF_DAYS), 'tarissement', female,
           'Tarissement',
-          'Arrêter la traite environ 2 mois avant la mise bas');
+          'Échéance indicative à confirmer selon le suivi de la chèvre.');
 
         const birthDate = addDays(mated, GESTATION_DAYS);
-        const late = now > addDays(mated, OVERDUE_DAYS);
+        const late = now > birthDate;
         push(`${mating.id}-mise-bas`, birthDate, 'mise-bas', female,
           late ? 'Mise bas non enregistrée' : 'Mise bas prévue',
           late
@@ -612,12 +687,22 @@ class CaprinData {
             : `${GESTATION_DAYS} jours après l'accouplement du ${formatDate(mating.date)}${withMale}`);
       });
 
+    // Un contrôle personnalisé est clos par son soin de suivi, sans
+    // masquer les autres contrôles prévus pour le même animal.
+    const followed = new Set(this.health.map(h => h.followUpOf).filter(Boolean));
+    for (const h of this.health) {
+      const animal = this.getAnimal(h.animalId);
+      if (!animal || animal.exitDate || !isValidDate(h.nextDate) || followed.has(h.id)) continue;
+      push(`${h.id}-suivi`, parseDate(h.nextDate), 'suivi', animal, 'Suivi de soin',
+        `${h.description} · soin du ${formatDate(h.date)}`);
+    }
+
     // Rappels annuels de vaccination
     this.getActiveAnimals().forEach(animal => {
       const last = this.health
         .filter(h => h.animalId === animal.id && h.type === 'vaccination')
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
-      if (!last) return;
+      if (!last || last.nextDate || followed.has(last.id)) return;
 
       const lastDate = parseDate(last.date);
       if (!lastDate) return;
@@ -628,7 +713,7 @@ class CaprinData {
     });
 
     return reminders
-      .filter(r => !this.dismissed.includes(r.id))
+      .filter(r => includeDismissed || !this.dismissed.includes(r.id))
       .sort((a, b) => a.date.localeCompare(b.date));
   }
 
@@ -642,7 +727,7 @@ class CaprinData {
 
   getPhoto(animalId) {
     const entry = this.photos.find(p => p.id === animalId);
-    return entry ? entry.dataUrl : null;
+    return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(entry?.dataUrl) ? entry.dataUrl : null;
   }
 
   setPhoto(animalId, dataUrl) {
@@ -663,13 +748,8 @@ class CaprinData {
 
   // ---------- Rations alimentaires ----------
   loadSupplements() {
-    try {
-      const saved = JSON.parse(localStorage.getItem('supplements'));
-      if (Array.isArray(saved) && saved.length) return saved;
-    } catch (e) {
-      console.error('Paramètres de ration illisibles', e);
-    }
-    return JSON.parse(JSON.stringify(DEFAULT_SUPPLEMENTS));
+    const saved = this.load('supplements');
+    return saved.length ? saved : structuredClone(DEFAULT_SUPPLEMENTS);
   }
 
   saveSupplements() {
@@ -684,6 +764,12 @@ class CaprinData {
   setSupplements(list) {
     this.supplements = list;
     this.saveSupplements();
+  }
+
+  dailySupplements() {
+    // Conserver les anciens paramètres mais ne pas inclure le vermifuge
+    // du tableur dans les quantités d'aliments à distribuer chaque jour.
+    return this.supplements.filter(s => !s.excluded && s.id !== 'panacur' && !/panacur/i.test(s.name));
   }
 
   // Dose journalière d'un complément pour un poids donné
@@ -720,7 +806,7 @@ class CaprinData {
       gender: animal.gender,
       weight,
       weighedOn: latest ? latest.date : null,
-      doses: this.supplements.map(s => ({
+      doses: this.dailySupplements().map(s => ({
         id: s.id,
         name: s.name,
         unit: s.unit || 'g',
@@ -739,7 +825,7 @@ class CaprinData {
   // Quantité totale à préparer par complément
   getRationTotals() {
     const rations = this.getRations();
-    return this.supplements.map(s => {
+    return this.dailySupplements().map(s => {
       const total = rations.reduce((sum, r) => {
         const dose = r.doses.find(d => d.id === s.id);
         return sum + (dose && dose.dose ? dose.dose : 0);
@@ -754,9 +840,9 @@ class CaprinData {
   }
 
   // ---------- Statistiques ----------
-  getStats() {
+  getStats(reminders = this.getReminders()) {
     const active = this.getActiveAnimals();
-    const urgent = this.getReminders().filter(r => r.days <= 7).length;
+    const urgent = reminders.filter(r => r.days <= 7).length;
 
     return {
       totalAnimals: active.length,
@@ -771,15 +857,12 @@ class CaprinData {
 
   getTotalProduction() {
     const date = toISODate(today());
-    return this.production
-      .filter(p => p.date === date)
-      .reduce((sum, p) => sum + parseFloat(p.quantity || 0), 0)
-      .toFixed(1);
+    return milkTotal(this.getProductionOn(date));
   }
 
   getAverageAge() {
-    const active = this.getActiveAnimals();
-    if (active.length === 0) return 0;
+    const active = this.getActiveAnimals().filter(a => isValidDate(a.birthDate));
+    if (active.length === 0) return null;
 
     const total = active.reduce((sum, animal) => sum + calculateAge(animal.birthDate), 0);
     return Math.round((total / active.length) * 10) / 10;
@@ -806,11 +889,11 @@ class CaprinData {
   // Seule la catégorie fait foi: deviner d'après le libellé du produit
   // menait à des classements erronés. Un soin doit donc être saisi avec
   // le type "Purge / Vermifuge" pour apparaître ici.
-  getRecentDewormings(limit = 10) {
+  getRecentDewormings(limit = Infinity) {
     const derniere = new Map();
 
     this.health
-      .filter(h => h.type === 'purge')
+      .filter(h => h.type === 'purge' && this.getAnimal(h.animalId) && !this.getAnimal(h.animalId).exitDate)
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       .forEach(h => {
         // La liste est triée du plus récent au plus ancien: la première
@@ -841,79 +924,40 @@ class CaprinData {
     const name = id => this.getAnimal(id)?.name || 'Inconnu';
 
     this.health.forEach(h => {
-      events.push({ date: h.date, emoji: '🏥', description: `${name(h.animalId)}: ${h.description}` });
+      events.push({ animalId: h.animalId, date: h.date, createdAt: h.createdAt, emoji: '🏥', description: `${name(h.animalId)}: ${h.description}` });
     });
 
     this.production.forEach(p => {
-      events.push({ date: p.date, emoji: '🥛', description: `${name(p.animalId)}: ${p.quantity}L de lait` });
+      events.push({ animalId: p.animalId, date: p.date, time: p.time, createdAt: p.createdAt, emoji: '🥛', description: `${name(p.animalId)}: ${litres(Number(p.quantity))} de lait${p.time ? ` à ${p.time}` : ''}` });
     });
 
     this.reproduction.forEach(r => {
       const kids = r.kidIds && r.kidIds.length ? ` — ${r.kidIds.length} chevreau(x)` : '';
-      events.push({ date: r.date, emoji: '👶', description: `${r.type}: ${name(r.femaleId)}${kids}` });
+      events.push({ animalId: r.femaleId, date: r.date, createdAt: r.createdAt, emoji: '👶', description: `${r.type}: ${name(r.femaleId)}${kids}` });
     });
 
     this.weights.forEach(w => {
-      events.push({ date: w.date, emoji: '⚖️', description: `${name(w.animalId)}: ${w.weight} kg` });
+      events.push({ animalId: w.animalId, date: w.date, createdAt: w.createdAt, emoji: '⚖️', description: `${name(w.animalId)}: ${w.weight} kg` });
     });
 
     this.animals.filter(a => a.exitDate).forEach(a => {
-      events.push({ date: a.exitDate, emoji: '📤', description: `${a.name}: sortie (${a.exitReason})` });
+      events.push({ animalId: a.id, date: a.exitDate, emoji: '📤', description: `${a.name}: sortie (${a.exitReason})` });
     });
 
     return events
       .filter(e => e.date)
-      .sort((a, b) => b.date.localeCompare(a.date))
+      .sort(byLatest)
       .slice(0, limit);
   }
 
   // ---------- Sauvegarde ----------
   exportData() {
-    return {
-      schemaVersion: SCHEMA_VERSION,
-      exportedAt: new Date().toISOString(),
-      animals: this.animals,
-      health: this.health,
-      production: this.production,
-      reproduction: this.reproduction,
-      weights: this.weights,
-      photos: this.photos,
-      supplements: this.supplements
-    };
-  }
-
-  importData(data) {
-    if (data.animals) this.animals = data.animals;
-    if (data.health) this.health = data.health;
-    if (data.production) this.production = data.production;
-    if (data.reproduction) this.reproduction = data.reproduction;
-    if (data.weights) this.weights = data.weights;
-    if (data.photos) this.photos = data.photos;
-    if (data.supplements) this.supplements = data.supplements;
-
-    this.saveAnimals();
-    this.saveHealth();
-    this.saveProduction();
-    this.saveReproduction();
-    this.saveWeights();
-    this.savePhotos();
-    this.saveSupplements();
-  }
-
-  clearAll() {
-    this.animals = [];
-    this.health = [];
-    this.production = [];
-    this.reproduction = [];
-    this.weights = [];
-    this.photos = [];
-    this.dismissed = [];
-    localStorage.clear();
-    localStorage.setItem('schemaVersion', String(SCHEMA_VERSION));
-
-    // Les paramètres de ration sont une configuration, pas des données:
-    // on les remet à leurs valeurs d'origine plutôt que de les perdre
-    this.resetSupplements();
+    const copy = { schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString() };
+    for (const [key, prop] of Object.entries(COLLECTIONS)) copy[key] = structuredClone(this[prop]);
+    if (this.unreadable.size) {
+      copy.unreadable = Object.fromEntries([...this.unreadable].map(key => [key, localStorage.getItem(key)]));
+    }
+    return copy;
   }
 }
 
@@ -926,3 +970,38 @@ function calculateAge(birthDate) {
 
 // Instance globale
 const data = new CaprinData();
+
+// Contrôle local non destructif. Aucun contenu du fichier n'est exécuté ou importé.
+function verifyBackup(copy) {
+  if (!copy || copy.schemaVersion !== SCHEMA_VERSION || !Number.isFinite(Date.parse(copy.exportedAt)) || copy.unreadable) {
+    throw new Error('Version inconnue ou copie incomplète.');
+  }
+  for (const key of Object.keys(COLLECTIONS)) {
+    const list = copy[key];
+    const ids = new Set();
+    if (!Array.isArray(list)) throw new Error('Catégorie manquante : ' + key);
+    for (const item of list) {
+      const id = key === 'dismissedReminders' ? item : item?.id;
+      if (!id || typeof id !== 'string' || ids.has(id)) throw new Error('Identifiant absent ou répété : ' + key);
+      ids.add(id);
+      if (['weights','health','reproduction','production'].includes(key) && !isValidDate(item.date)) {
+        throw new Error('Date incorrecte : ' + key);
+      }
+    }
+  }
+  const animals = new Set(copy.animals.map(a => a.id));
+  const requireAnimal = id => {
+    if (!animals.has(id)) throw new Error('Une référence ne correspond à aucune fiche. Conservez le fichier.');
+  };
+  for (const a of copy.animals) {
+    if (a.motherId) requireAnimal(a.motherId);
+    if (a.fatherId) requireAnimal(a.fatherId);
+  }
+  for (const entry of [...copy.weights, ...copy.production, ...copy.health]) requireAnimal(entry.animalId);
+  for (const entry of copy.reproduction) {
+    requireAnimal(entry.femaleId);
+    if (entry.maleId) requireAnimal(entry.maleId);
+    for (const kid of entry.kidIds || []) requireAnimal(kid);
+  }
+  for (const photo of copy.photos) requireAnimal(photo.id);
+}

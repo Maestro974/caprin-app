@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CaprinTrack - Gestion d'élevage de caprins</title>
-  <link rel="icon" type="image/png" href="favicon.png?v=2">
-  <link rel="apple-touch-icon" href="icon-192.png?v=2">
-  <link rel="manifest" href="manifest.webmanifest?v=2">
+  <link rel="icon" type="image/png" href="favicon.png?v=3">
+  <link rel="apple-touch-icon" href="icon-192.png?v=3">
+  <link rel="manifest" href="manifest.webmanifest?v=3">
   <meta name="theme-color" content="#14604e">
   <!-- Installée sur l'écran d'accueil, l'application conserve mieux ses
        données: les navigateurs mobiles purgent moins volontiers le
@@ -14,27 +14,27 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="CaprinTrack">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <!-- Écran d'accès, affiché tant que le mot de passe n'est pas saisi -->
   <div id="lockScreen" class="lock-screen" hidden>
     <form class="lock-box" id="lockForm">
-      <img class="lock-logo" src="icon-512.png?v=2" alt="">
+      <img class="lock-logo" src="icon-512.png?v=3" alt="">
       <h1>CaprinTrack</h1>
       <p>Saisissez le mot de passe pour accéder à l'élevage.</p>
-      <input type="password" id="lockPassword" placeholder="Mot de passe" autocomplete="current-password" required>
+      <input type="password" aria-label="Mot de passe" id="lockPassword" placeholder="Mot de passe" autocomplete="current-password" required>
       <div id="lockError" class="auth-error" hidden>Mot de passe incorrect.</div>
       <button type="submit" class="btn btn-primary">Entrer</button>
     </form>
   </div>
 
-  <div class="app">
+  <div class="app" hidden>
     <!-- Navigation -->
     <nav class="navbar">
       <div class="nav-container">
         <div class="nav-logo">
-          <img class="logo-icon" src="icon-192.png?v=2" alt="">
+          <img class="logo-icon" src="icon-192.png?v=3" alt="">
           <span>CaprinTrack</span>
           <button id="syncStatus" class="sync-status" aria-label="État de la synchronisation"></button>
         </div>
@@ -53,6 +53,7 @@
 
     <!-- Main Content -->
     <main class="main-content">
+      <button class="warning-bar" id="storageNotice" data-action="backups" hidden></button>
       <!-- Dashboard Page -->
       <section id="dashboard" class="page active">
         <div class="page-header">
@@ -72,54 +73,51 @@
         </div>
 
         <div class="shortcuts" role="group" aria-label="Actions rapides">
-          <button class="btn btn-primary" id="findAnimal">Trouver un caprin</button>
-          <button class="btn btn-secondary" id="startMilk">Saisir la traite</button>
-          <button class="btn btn-secondary" id="startCare">Ajouter un soin</button>
+          <button class="btn btn-primary" id="findAnimal"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Trouver un caprin</button>
+          <button class="btn btn-secondary" id="startWeight"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 9q5-4 10 0M12 12l2-4"/></svg>Peser</button>
+          <button class="btn btn-secondary" id="startCare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></svg>Ajouter un soin</button>
+          <button class="btn btn-secondary" id="startMilk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C9 7 5 10 5 14a7 7 0 0 0 14 0c0-4-4-7-7-12zM9 14q0 3 3 3"/></svg>Saisir la traite</button>
         </div>
-        <div id="reminderAlert"></div>
 
         <div class="dashboard-grid">
-          <div class="stat-card">
-            <div class="stat-value" id="totalAnimals">0</div>
-            <div class="stat-label">Présents</div>
+          <button class="stat-card" data-action="present">
+            <span class="stat-label">Troupeau présent</span>
+            <strong class="stat-value" id="totalAnimals">0</strong>
+            <span id="herdBreakdown"></span>
+          </button>
+          <button class="stat-card" data-action="goto-reminders">
+            <span class="stat-label">Rappels à 7 jours</span>
+            <strong class="stat-value" id="dueCount">0</strong>
+            <span id="dueDetails"></span>
+          </button>
+          <button class="stat-card" data-action="unweighed">
+            <span class="stat-label">Sans pesée</span>
+            <strong class="stat-value" id="noWeight">0</strong>
+            <span id="weightCaption"></span>
+          </button>
+          <button class="stat-card" data-action="today-milk">
+            <span class="stat-label">Lait du jour</span>
+            <strong class="stat-value" id="totalProduction">0 L</strong>
+            <span id="milkCaption"></span>
+          </button>
+        </div>
+        <div class="day-columns">
+          <div class="dashboard-section">
+            <div class="section-head"><h2>À suivre</h2><button class="text-btn" data-action="all-reminders">Tous les rappels →</button></div>
+            <div id="reminderAlert"></div>
           </div>
-
-          <div class="stat-card">
-            <div class="stat-value" id="femaleCount">0</div>
-            <div class="stat-label">Femelles</div>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-value" id="maleCount">0</div>
-            <div class="stat-label">Mâles</div>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-value" id="totalProduction">0L</div>
-            <div class="stat-label">Lait du jour</div>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-value" id="averageAge">0ans</div>
-            <div class="stat-label">Âge moyen</div>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-value" id="healthyCount">0</div>
-            <div class="stat-label">Sans traitement ni visite vétérinaire (30 j)</div>
+          <div class="dashboard-section">
+            <div class="section-head"><h2>Journal de l’élevage</h2></div>
+            <div id="recentEvents"></div>
           </div>
         </div>
-
-        <div class="dashboard-section" style="margin-bottom: 30px;">
-          <h2>Dernières purges</h2>
+        <details class="dashboard-section purges">
+          <summary>Dernières purges par caprin</summary>
           <div id="dashboardPurges"></div>
-        </div>
-
-        <div class="dashboard-section">
-          <h2>Derniers événements</h2>
-          <div id="recentEvents" class="events-list">
-            <p class="empty-message">Aucun événement pour le moment</p>
-          </div>
+        </details>
+        <div class="home-footer">
+          <span id="herdSummary"></span>
+          <button class="text-btn" data-action="backups">Synchronisation et sauvegarde</button>
         </div>
       </section>
 
@@ -128,19 +126,21 @@
         <div class="page-header">
           <div>
             <h1>Rappels</h1>
-            <p>Échéances calculées à partir des accouplements et des vaccinations</p>
+            <p>Saillies, vaccinations et suivis de soins</p>
           </div>
           <button class="btn btn-secondary" id="restoreRemindersBtn">Réafficher les rappels ignorés</button>
         </div>
 
         <div class="filter-box">
-          <select id="reminderFilter">
+          <select id="reminderFilter" aria-label="Filtrer les rappels">
             <option value="">Toutes les échéances</option>
             <option value="urgent">En retard ou sous 7 jours</option>
             <option value="mise-bas">Mises bas</option>
             <option value="diagnostic">Diagnostics de gestation</option>
             <option value="tarissement">Tarissements</option>
             <option value="vaccination">Vaccinations</option>
+            <option value="suivi">Suivis de soins</option>
+            <option value="hidden">Rappels ignorés</option>
           </select>
         </div>
 
@@ -156,12 +156,15 @@
 
         <div class="toolbar">
           <div class="search-box">
-            <input type="search" aria-label="Nom ou numéro du caprin" id="searchAnimals" placeholder="Rechercher par nom ou ID...">
+            <input type="search" aria-label="Nom ou numéro du caprin" id="searchAnimals" placeholder="Nom ou numéro…">
           </div>
           <div class="filter-box">
             <select aria-label="Présence au troupeau" id="animalFilter">
               <option value="actifs">Présents au troupeau</option>
-              <option value="sortis">Sortis du troupeau</option>
+              <option value="missing">Présents sans pesée</option>
+              <option value="F">Femelles présentes</option>
+              <option value="M">Mâles présents</option>
+              <option value="sortis">Sortis ou archivés</option>
               <option value="tous">Tous</option>
             </select>
           </div>
@@ -179,20 +182,21 @@
       <section id="health" class="page">
         <div class="page-header">
           <h1>Santé</h1>
-          <button class="btn btn-primary" id="addHealthBtn">+ Ajouter un événement santé</button>
+          <button class="btn btn-primary" id="addHealthBtn">+ Ajouter un soin</button>
         </div>
 
-        <div class="filter-box">
-          <select id="healthFilter">
+        <div class="toolbar">
+          <div class="search-box"><input type="search" id="healthSearch" aria-label="Rechercher un soin, un nom ou un numéro" placeholder="Soin, nom ou numéro…"></div>
+          <div class="filter-box"><select id="healthFilter" aria-label="Type de soin">
             <option value="">Tous les événements</option>
             <option value="purge">Purge / Vermifuge</option>
             <option value="vaccination">Vaccination</option>
             <option value="traitement">Traitement</option>
             <option value="observation">Observation</option>
             <option value="visite-vet">Visite vétérinaire</option>
-          </select>
+          </select></div>
         </div>
-
+        <p id="careSummary" class="hint" role="status"></p>
         <div id="healthList" class="health-list">
           <p class="empty-message">Aucun événement de santé enregistré</p>
         </div>
@@ -208,6 +212,7 @@
           <button class="btn btn-secondary" id="editSupplementsBtn">⚙️ Modifier les calculs</button>
         </div>
 
+        <p class="hint" id="feedingNote"></p>
         <div id="feedingTotals" class="feeding-totals"></div>
 
         <div class="simulation">
@@ -217,7 +222,7 @@
           </div>
           <div class="simulation-body">
             <div class="simulation-input">
-              <input type="number" id="simWeight" step="0.5" min="0" placeholder="0" inputmode="decimal">
+              <input type="number" aria-label="Poids simulé en kg" id="simWeight" step="0.5" min="0" placeholder="0" inputmode="decimal">
               <span>kg</span>
             </div>
             <div id="simResults" class="simulation-results"></div>
@@ -238,22 +243,24 @@
         <div class="page-header">
           <h1>Production de lait</h1>
           <div class="header-actions">
-            <button class="btn btn-primary" id="quickMilkBtn">⚡ Traite du jour</button>
+            <button class="btn btn-primary" id="quickMilkBtn">+ Traite du troupeau</button>
             <button class="btn btn-secondary" id="addProductionBtn">+ Saisie individuelle</button>
           </div>
         </div>
 
         <div class="production-stats">
           <div class="prod-stat">
-            <span class="stat-label">Production totale</span>
+            <span class="stat-label">Cumul depuis le début</span>
             <span class="stat-value" id="totalLitres">0L</span>
           </div>
           <div class="prod-stat">
-            <span class="stat-label">Moyenne/Jour</span>
+            <span class="stat-label">Moyenne par jour de traite</span>
             <span class="stat-value" id="averageProduction">0L</span>
           </div>
         </div>
 
+        <details class="dashboard-section charts-panel">
+          <summary>Évolution et classement des laitières</summary>
         <div class="dashboard-section" style="margin-bottom: 30px;">
           <h2>Production par mois</h2>
           <div id="productionChart"></div>
@@ -264,7 +271,15 @@
           <div id="topProducers"></div>
         </div>
 
-        <h2 class="section-title">Historique des saisies</h2>
+        </details>
+        <h2 class="section-title">Journal des traites</h2>
+        <div class="toolbar history-filter">
+          <label>Jour <input type="date" id="milkDay"></label>
+          <label>Chèvre <select id="milkAnimal"></select></label>
+          <button class="btn btn-secondary" id="milkToday">Aujourd’hui</button>
+          <button class="text-btn" id="milkReset">Tout afficher</button>
+        </div>
+        <p class="hint" role="status" id="milkSummary"></p>
         <div id="productionList" class="production-list">
           <p class="empty-message">Aucune production enregistrée</p>
         </div>
@@ -277,12 +292,44 @@
           <button class="btn btn-primary" id="addReproductionBtn">+ Ajouter un événement</button>
         </div>
 
+        <div class="search-box"><input type="search" id="reproSearch" aria-label="Rechercher une femelle ou un mâle" placeholder="Nom ou numéro d’un parent…"></div>
         <div id="reproductionList" class="reproduction-list">
           <p class="empty-message">Aucun événement de reproduction enregistré</p>
         </div>
       </section>
     </main>
 
+    <div id="feedback" role="status" hidden></div>
+
+    <dialog id="backupModal" class="modal">
+      <div class="modal-content">
+        <button type="button" class="close" aria-label="Fermer">×</button>
+        <h2>Mes données</h2>
+        <p id="syncDetail" role="status"></p>
+        <button class="text-btn" id="retrySync" hidden>Réessayer la synchronisation</button>
+        <section id="conflict" hidden>
+          <h3>Comparer les versions</h3>
+          <p class="hint">Les deux versions resteront dans la sauvegarde locale. Le choix s’applique à cet enregistrement entier.</p>
+          <div id="comparison"></div>
+          <div class="item-actions">
+            <button id="keepRemote" class="btn btn-secondary">Garder la version en ligne</button>
+            <button id="keepLocal" class="btn btn-secondary">Garder ma version</button>
+          </div>
+          <p class="hint" id="manualConflict" hidden>Ce numéro est lié à une autre fiche. Une vérification manuelle est nécessaire pour protéger les historiques.</p>
+        </section>
+        <p class="hint" id="backupCounts"></p>
+        <p class="hint" id="backupWarning"></p>
+        <button class="btn btn-primary" id="downloadBackup">Télécharger la sauvegarde</button>
+        <button class="text-btn" id="acknowledgeCopy" hidden>Masquer l’avis des anciennes valeurs locales</button>
+        <p class="hint">Copie JSON de cet appareil, photos et rappels ignorés inclus. Conservez ce fichier confidentiel en lieu sûr.</p>
+        <details>
+          <summary>Vérifier une sauvegarde</summary>
+          <p class="hint">Lecture sur cet appareil uniquement, sans import ni remplacement des données.</p>
+          <input type="file" id="checkBackup" aria-label="Sauvegarde JSON à vérifier" accept=".json,application/json">
+          <p id="backupResult" role="status"></p>
+        </details>
+      </div>
+    </dialog>
     <!-- Modals -->
     <dialog id="animalModal" class="modal">
       <div class="modal-content">
@@ -290,7 +337,7 @@
         <h2 id="animalModalTitle">Ajouter un caprin</h2>
         <form id="animalForm">
           <div class="form-group">
-            <label for="animalId">ID/Numéro du caprin *</label>
+            <label for="animalId">Numéro du caprin *</label>
             <input type="text" id="animalId" required>
           </div>
           <div class="form-group">
@@ -316,9 +363,15 @@
               <label for="animalBirth">Date de naissance *</label>
               <input type="date" id="animalBirth" required>
             </div>
+          </div>
+          <div class="form-row" id="initialWeight">
             <div class="form-group">
-              <label for="animalWeight">Poids (kg)</label>
-              <input type="number" id="animalWeight" step="0.1" min="0">
+              <label for="animalWeight">Premier poids (kg)</label>
+              <input type="number" id="animalWeight" step="0.1" min="0.1" inputmode="decimal">
+            </div>
+            <div class="form-group">
+              <label for="firstWeightDate">Date de la pesée</label>
+              <input type="date" id="firstWeightDate">
             </div>
           </div>
           <div class="form-row">
@@ -356,7 +409,14 @@
         <button type="button" class="close" aria-label="Fermer">×</button>
         <h2 id="healthModalTitle">Ajouter un événement de santé</h2>
         <form id="healthForm">
-          <div class="form-group">
+          <label class="choice" id="groupChoice"><input type="checkbox" id="groupCare"> Soin collectif</label>
+          <fieldset id="careGroup" hidden>
+            <legend>Caprins concernés</legend>
+            <label class="choice"><input type="checkbox" id="careAll"> Tout sélectionner</label>
+            <div id="careAnimals"></div>
+            <p id="careCount" role="status"></p>
+          </fieldset>
+          <div class="form-group" id="singleCare">
             <label for="healthAnimal">Caprin *</label>
             <select id="healthAnimal" required></select>
           </div>
@@ -381,9 +441,14 @@
               <input type="date" id="healthDate" required>
             </div>
             <div class="form-group">
-              <label for="healthCost">Coût (€)</label>
+              <label for="healthCost">Coût par caprin (€)</label>
               <input type="number" id="healthCost" step="0.01" min="0">
             </div>
+          </div>
+          <div class="form-group">
+            <label for="nextCare">Rappel de suivi (facultatif)</label>
+            <input id="nextCare" type="date">
+            <small class="hint">Pour un vaccin, cette date remplace le rappel annuel automatique.</small>
           </div>
           <div class="form-group">
             <label for="healthNotes">Notes</label>
@@ -412,8 +477,14 @@
               <input type="date" id="productionDate" required>
             </div>
             <div class="form-group">
-              <label for="productionQuantity">Quantité (litres) *</label>
-              <input type="number" id="productionQuantity" step="0.1" min="0" required>
+              <label for="productionTime">Heure de traite</label>
+              <input type="time" id="productionTime" required>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="productionQuantity">Litres de cette traite *</label>
+              <input type="number" id="productionQuantity" step="0.001" min="0.001" inputmode="decimal" required>
             </div>
           </div>
           <div class="form-group">
@@ -432,16 +503,20 @@
     <dialog id="quickMilkModal" class="modal">
       <div class="modal-content modal-wide">
         <button type="button" class="close" aria-label="Fermer">×</button>
-        <h2>⚡ Traite du troupeau</h2>
+        <h2>Traite du troupeau</h2>
         <form id="quickMilkForm">
           <div class="form-group">
             <label for="quickMilkDate">Date de la traite *</label>
             <input type="date" id="quickMilkDate" required>
           </div>
-          <p class="hint">Saisissez les litres pour chaque chèvre. Les champs laissés vides sont ignorés.</p>
+          <div class="form-group">
+            <label for="quickMilkTime">Heure de la séance *</label>
+            <input type="time" id="quickMilkTime" required>
+          </div>
+          <p class="hint">Saisissez uniquement les litres de cette séance. Laissez vide si la chèvre n’a pas été traite. Pour corriger une traite, utilisez le journal.</p>
           <div id="quickMilkList" class="quick-milk-list"></div>
           <div class="quick-milk-total">
-            Total : <strong id="quickMilkTotal">0</strong> L
+            Cette séance · <strong id="quickMilkTotal">0 L</strong><br><span id="quickDayTotal"></span>
           </div>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Enregistrer la traite</button>
@@ -479,6 +554,16 @@
             <input type="date" id="reproDate" required>
           </div>
 
+          <div id="diagnosisField" class="form-group" hidden>
+            <label for="diagnosisResult">Résultat du diagnostic *</label>
+            <select id="diagnosisResult">
+              <option value="">Choisir le résultat</option>
+              <option value="positive">Positif</option>
+              <option value="negative">Négatif</option>
+              <option value="pending">À confirmer</option>
+            </select>
+          </div>
+          <p class="hint" id="cycleHint"></p>
           <div id="kidsSection" style="display:none;">
             <div class="kids-header">
               <label>Chevreaux nés</label>
@@ -506,7 +591,11 @@
         <button type="button" class="close" aria-label="Fermer">×</button>
         <h2 id="weightModalTitle">⚖️ Nouvelle pesée</h2>
         <form id="weightForm">
-          <p class="modal-subject" id="weightAnimalName"></p>
+          <div class="form-group">
+            <label for="weightAnimal">Caprin *</label>
+            <select id="weightAnimal" required></select>
+            <small id="previousWeight" class="hint"></small>
+          </div>
           <div class="form-row">
             <div class="form-group">
               <label for="weightDate">Date *</label>
@@ -514,7 +603,7 @@
             </div>
             <div class="form-group">
               <label for="weightValue">Poids (kg) *</label>
-              <input type="number" id="weightValue" step="0.1" min="0" required>
+              <input type="number" id="weightValue" step="0.1" min="0.1" inputmode="decimal" required>
             </div>
           </div>
           <div class="form-actions">
@@ -542,6 +631,7 @@
               <label for="exitReason">Motif *</label>
               <select id="exitReason" required>
                 <option value="">Sélectionner</option>
+                <option value="archive">Archiver la fiche (doublon ou erreur)</option>
                 <option value="vendu">Vendu</option>
                 <option value="mort">Mort</option>
                 <option value="abattu">Abattu</option>
@@ -600,17 +690,15 @@
 
   <!-- SDK Firebase: si le réseau est absent, l'app bascule en local seul -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
   <!-- Config Firebase fournie par le serveur, hors dépôt -->
   <script src="firebase-config.js"></script>
 
-  <script src="data.js"></script>
-  <script src="charts.js"></script>
-  <script src="seed.js"></script>
-  <script src="lock.js"></script>
-  <script src="sync.js"></script>
-  <script src="app.js?v=2"></script>
+  <script src="data.js?v=3"></script>
+  <script src="charts.js?v=3"></script>
+  <script src="lock.js?v=3"></script>
+  <script src="sync.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

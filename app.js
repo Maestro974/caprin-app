@@ -1,5 +1,15 @@
 // App Controller
+const el = id => document.getElementById(id);
+const normalized = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const animalMatches = (a, q) => a && [a.name, animalNumber(a)].some(field => normalized(field).includes(q));
+const showName = a => a ? `${a.name} · ${animalNumber(a)}` : 'Fiche indisponible';
+const timeNow = () => new Date().toTimeString().slice(0, 5);
+const countLabel = (n, name, plural = name + 's') => `${n} ${n > 1 ? plural : name}`;
+const REPRO_LABELS = { accouplement: 'Saillie', 'mise-bas': 'Mise bas', 'diagnostic-gestation': 'Diagnostic de gestation' };
+const DIAGNOSES = { positive: 'Positif', negative: 'Négatif', pending: 'À confirmer' };
+
 const REMINDER_ICONS = {
+  'suivi': '📋',
   'mise-bas': '👶',
   'diagnostic': '🔍',
   'tarissement': '🚱',
@@ -15,6 +25,7 @@ const HEALTH_LABELS = {
 };
 
 const EXIT_LABELS = {
+  archive: 'Archivé',
   vendu: 'Vendu',
   mort: 'Mort',
   abattu: 'Abattu',
@@ -26,7 +37,7 @@ class CaprinApp {
     this.currentPage = 'dashboard';
     this.editingAnimalId = null;
     this.exitingAnimalId = null;
-    this.weighingAnimalId = null;
+    this.drafts = new WeakMap();
     this.animalFilter = 'actifs';
     this.animalSearch = '';
     this.reminderFilter = '';
@@ -35,8 +46,49 @@ class CaprinApp {
 
   init() {
     this.setupEventListeners();
-    this.renderDashboard();
-    this.updateReminderBadge();
+    if (Lock.guard()) this.start();
+  }
+
+  start() {
+    if (this.started) return;
+    this.started = true;
+    document.querySelector('.app').hidden = false;
+    Sync.init();
+    this.refresh();
+    // L'écran peut rester ouvert d'un jour à l'autre.
+    let day = toISODate(today());
+    const checkDate = () => {
+      if (day !== toISODate(today())) {
+        day = toISODate(today());
+        this.refresh();
+      }
+    };
+    setInterval(checkDate, 60000);
+    window.addEventListener('focus', checkDate);
+  }
+
+  save(work, message) {
+    for (const modal of document.querySelectorAll('dialog[open]')) {
+      const draft = this.drafts.get(modal);
+      if (draft && !sameValue(draft.initial, draft.read())) {
+        alert('Cette fiche a changé sur un autre appareil. Vos saisies restent visibles. Notez-les puis rouvrez le formulaire pour vérifier la nouvelle version.');
+        return false;
+      }
+    }
+    try {
+      data.change(work);
+    } catch (error) {
+      alert(error.name === 'QuotaExceededError'
+        ? 'Mémoire pleine. Enregistrement annulé. Téléchargez une sauvegarde dans « Mes données ».'
+        : error.message);
+      return false;
+    }
+    const note = el('feedback');
+    clearTimeout(this.feedbackTimer);
+    note.textContent = message;
+    note.hidden = false;
+    this.feedbackTimer = setTimeout(() => { note.hidden = true; }, 3000);
+    return true;
   }
 
   setupEventListeners() {
@@ -68,6 +120,29 @@ class CaprinApp {
       this.renderAnimals();
     });
 
+    el('animalWeight').oninput = () => { el('firstWeightDate').required = !!el('animalWeight').value; };
+    el('startWeight').onclick = () => this.openWeightModal();
+    el('weightAnimal').onchange = () => this.showPreviousWeight();
+    el('groupCare').onchange = () => this.toggleCareGroup();
+    el('careGroup').onchange = event => {
+      if (event.target === el('careAll')) {
+        el('careAnimals').querySelectorAll('input').forEach(box => { box.checked = event.target.checked; });
+      }
+      this.showCareCount();
+    };
+    el('healthCost').oninput = () => this.showCareCount();
+    el('healthSearch').oninput = () => this.renderHealth();
+    el('reproSearch').oninput = () => this.renderReproduction();
+    el('milkDay').onchange = el('milkAnimal').onchange = () => this.renderMilkHistory();
+    el('milkToday').onclick = () => {
+      this.setToday('milkDay');
+      this.renderMilkHistory();
+    };
+    el('milkReset').onclick = () => {
+      el('milkDay').value = el('milkAnimal').value = '';
+      this.renderMilkHistory();
+    };
+
     // Santé
     document.getElementById('addHealthBtn').addEventListener('click', () => this.openHealthModal());
 
@@ -91,6 +166,8 @@ class CaprinApp {
       this.resetForm('productionForm');
       this.populateAnimalSelect('productionAnimal', 'F');
       this.setToday('productionDate');
+      el('productionTime').required = true;
+      el('productionTime').value = timeNow();
       document.getElementById('productionModalTitle').textContent = 'Ajouter une production de lait';
       this.openModal('productionModal');
     });
@@ -101,7 +178,7 @@ class CaprinApp {
 
     // Traite rapide
     document.getElementById('quickMilkBtn').addEventListener('click', () => this.openQuickMilk());
-    document.getElementById('quickMilkDate').addEventListener('change', () => this.renderQuickMilkList());
+    el('quickMilkDate').onchange = () => this.renderQuickMilkList(true);
     document.getElementById('quickMilkForm').addEventListener('submit', (e) => {
       e.preventDefault();
       this.saveQuickMilk();
@@ -113,20 +190,26 @@ class CaprinApp {
       e.preventDefault();
       const field = document.getElementById('lockPassword');
       if (Lock.unlock(field.value)) {
-        Lock.guard();
-        this.refresh();
+        el('lockScreen').hidden = true;
+        document.body.style.overflow = '';
+        field.value = '';
+        this.start();
       } else {
         document.getElementById('lockError').hidden = false;
         field.select();
       }
     });
 
-    // Détail de l'état de synchronisation
-    document.getElementById('syncStatus').addEventListener('click', () => {
-      const el = document.getElementById('syncStatus');
-      const verrou = Lock.required() ? '\n\nVerrouiller cet appareil : effacez le mot de passe enregistré.' : '';
-      alert(el.title + verrou);
-    });
+    el('syncStatus').onclick = () => this.openBackups();
+    el('acknowledgeCopy').onclick = () => {
+      localStorage.setItem('caprin.copyNoted', '1');
+      Sync.setStatus(Sync.status);
+    };
+    el('retrySync').onclick = () => Sync.retry();
+    el('keepRemote').onclick = () => this.resolveSync(false);
+    el('keepLocal').onclick = () => this.resolveSync(true);
+    el('downloadBackup').onclick = () => this.downloadBackup();
+    el('checkBackup').onchange = () => this.checkBackup();
 
     // Alimentation
     document.getElementById('simWeight').addEventListener('input', () => this.renderSimulation());
@@ -190,7 +273,9 @@ class CaprinApp {
       this.renderReminders();
     });
     document.getElementById('restoreRemindersBtn').addEventListener('click', () => {
-      data.restoreReminders();
+      if (!confirm('Réafficher tous les rappels ignorés ?')) return;
+      if (!this.save(() => data.restoreReminders(), 'Rappels réaffichés')) return;
+      this.reminderFilter = el('reminderFilter').value = '';
       this.renderReminders();
       this.updateReminderBadge();
     });
@@ -206,7 +291,7 @@ class CaprinApp {
     document.getElementById('startMilk').onclick = () => this.openQuickMilk();
     document.getElementById('startCare').onclick = () => this.openHealthModal();
     document.getElementById('findAnimal').onclick = () => {
-      this.switchPage('animals');
+      this.showHerd('actifs');
       document.getElementById('searchAnimals').select();
     };
     document.getElementById('resetSearch').onclick = () => {
@@ -222,7 +307,12 @@ class CaprinApp {
         title.id ||= dialog.id + 'Title';
         dialog.setAttribute('aria-labelledby', title.id);
       } else dialog.setAttribute('aria-label', 'Fiche du caprin');
-      dialog.querySelector('.close').onclick = () => dialog.close();
+      dialog.querySelector('.close').onclick = () => closeModal(dialog.id);
+      dialog.addEventListener('input', () => { if (dialog.querySelector('form')) dialog.dataset.dirty = 'true'; });
+      dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        closeModal(dialog.id);
+      });
     });
   }
 
@@ -230,7 +320,29 @@ class CaprinApp {
     switch (action) {
       case 'animal-detail': this.showAnimalDetail(id); break;
       case 'animal-edit': this.editAnimal(id); break;
-      case 'animal-delete': this.deleteAnimal(id); break;
+      case 'backups': this.openBackups(); break;
+      case 'present': this.showHerd('actifs'); break;
+      case 'unweighed': this.showHerd('missing'); break;
+      case 'today-milk':
+        this.setToday('milkDay');
+        el('milkAnimal').value = '';
+        this.switchPage('production');
+        break;
+      case 'more-milk': this.renderMilkHistory(this.milkLimit + 40); break;
+      case 'history-milk':
+        this.closeAllModals();
+        el('milkDay').value = '';
+        this.switchPage('production');
+        el('milkAnimal').value = id;
+        this.renderMilkHistory();
+        break;
+      case 'follow': this.followReminder(id); break;
+      case 'restore-one':
+        if (this.save(() => {
+          data.dismissed = data.dismissed.filter(key => key !== id);
+          data.saveDismissed();
+        }, 'Rappel réaffiché')) this.refresh();
+        break;
       case 'animal-exit': this.openExitModal(id); break;
       case 'animal-return': this.cancelExit(id); break;
       case 'add-weight': this.openWeightModal(id); break;
@@ -247,7 +359,7 @@ class CaprinApp {
       case 'edit-health': this.editHealth(id, element.dataset.animal); break;
       case 'edit-production': this.editProduction(id); break;
       case 'edit-repro': this.editReproduction(id); break;
-      case 'edit-weight': this.editWeight(id, element.dataset.animal); break;
+      case 'edit-weight': this.openWeightModal(element.dataset.animal, id); break;
       case 'dismiss-reminder': this.dismissReminder(id); break;
       case 'remove-kid': element.closest('.kid-row').remove(); break;
       case 'delete-supplement': element.closest('.supp-card').remove(); break;
@@ -259,17 +371,18 @@ class CaprinApp {
         if (row.parentElement.children.length > 1) row.remove();
         break;
       }
-      case 'goto-reminders': this.switchPage('reminders'); break;
-      case 'seed-herd': {
-        const a = Seed.apply();
-        const total = a.animals + a.weights + a.health + a.reproduction;
-        alert(total
-          ? `Import terminé :\n${a.animals} caprin(s)\n${a.weights} pesée(s)\n${a.health} soin(s)\n${a.reproduction} saillie(s)`
-          : 'Toutes les données de référence sont déjà présentes.');
-        this.refresh();
+      case 'all-reminders':
+      case 'goto-reminders':
+        el('reminderFilter').value = this.reminderFilter = action === 'goto-reminders' ? 'urgent' : '';
+        this.switchPage('reminders');
         break;
-      }
     }
+  }
+
+  showHerd(filter) {
+    this.animalFilter = el('animalFilter').value = filter;
+    this.animalSearch = el('searchAnimals').value = '';
+    this.switchPage('animals');
   }
 
   // ---------- Pages ----------
@@ -289,22 +402,16 @@ class CaprinApp {
     heading.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
 
-    switch (page) {
-      case 'dashboard': this.renderDashboard(); break;
-      case 'reminders': this.renderReminders(); break;
-      case 'animals': this.renderAnimals(); break;
-      case 'health': this.renderHealth(document.getElementById('healthFilter').value); break;
-      case 'feeding': this.renderFeeding(); break;
-      case 'production': this.renderProduction(); break;
-      case 'reproduction': this.renderReproduction(); break;
-    }
+    this.refresh();
   }
 
   // Rafraîchit la page courante + les indicateurs globaux
   refresh() {
-    this.updateReminderBadge();
+    const reminders = data.getReminders();
+    this.updateReminderBadge(reminders);
+    if (el('quickMilkModal').open) this.updateQuickMilkTotal();
     switch (this.currentPage) {
-      case 'dashboard': this.renderDashboard(); break;
+      case 'dashboard': this.renderDashboard(reminders); break;
       case 'reminders': this.renderReminders(); break;
       case 'animals': this.renderAnimals(); break;
       case 'health': this.renderHealth(document.getElementById('healthFilter').value); break;
@@ -315,46 +422,46 @@ class CaprinApp {
   }
 
   // ---------- Dashboard ----------
-  renderDashboard() {
-    const stats = data.getStats();
+  renderDashboard(reminders = data.getReminders()) {
+    const stats = data.getStats(reminders);
     document.getElementById('todayLabel').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
     document.getElementById('totalAnimals').textContent = stats.totalAnimals;
-    document.getElementById('femaleCount').textContent = stats.femaleCount;
-    document.getElementById('maleCount').textContent = stats.maleCount;
-    document.getElementById('totalProduction').textContent = stats.totalProduction.replace('.', ',') + ' L';
-    document.getElementById('averageAge').textContent = stats.averageAge.toLocaleString('fr-FR') + (stats.averageAge < 2 ? ' an' : ' ans');
-    document.getElementById('healthyCount').textContent = stats.healthyCount;
-
-    const alert = document.getElementById('reminderAlert');
-    const urgent = data.getReminders().filter(r => r.days <= 7);
-    alert.innerHTML = urgent.length
-      ? `
-        <div class="alert" data-action="goto-reminders">
-          <span class="alert-icon">📅</span>
-          <div>
-            <strong>${urgent.length} échéance${urgent.length > 1 ? 's' : ''} à traiter</strong>
-            <div class="alert-detail">${urgent.slice(0, 3).map(r =>
-              `${escapeHtml(r.animalName)} — ${escapeHtml(r.title.toLowerCase())} ${this.relativeDays(r.days)}`
-            ).join(' · ')}${urgent.length > 3 ? ' · …' : ''}</div>
-          </div>
-          <span class="alert-arrow">→</span>
-        </div>
-      `
-      : '';
+    el('herdBreakdown').textContent = countLabel(stats.femaleCount, 'femelle') + ' · ' + countLabel(stats.maleCount, 'mâle');
+    el('totalProduction').textContent = litres(stats.totalProduction);
+    const milk = data.getProductionOn(toISODate(today()));
+    el('milkCaption').textContent = milk.length ? countLabel(milk.length, 'traite') : 'Aucune saisie';
+    const missing = data.getActiveAnimals().filter(a => !data.getLatestWeight(a.id)).length;
+    el('noWeight').textContent = missing;
+    el('weightCaption').textContent = missing ? 'Voir les fiches →' : 'Aucune fiche à compléter';
+    const age = stats.averageAge;
+    el('herdSummary').textContent = stats.totalAnimals
+      ? (age === null ? '' : `Âge moyen : ${age.toLocaleString('fr-FR')} ${age < 2 ? 'an' : 'ans'} · `) +
+        `${stats.healthyCount} sans traitement ni visite vétérinaire sur 30 jours` : '';
+    const late = reminders.filter(r => r.days < 0).length;
+    el('dueCount').textContent = stats.urgentReminders;
+    el('dueDetails').textContent = late ? `${late} en retard` : 'Aucun retard';
+    el('dueDetails').classList.toggle('late-text', !!late);
+    el('reminderAlert').innerHTML = reminders.length ? reminders.slice(0, 4).map(r => `
+      <button class="journal-row" data-action="all-reminders">
+        <span><strong>${escapeHtml(r.animalName)}</strong><small>${escapeHtml(r.title)}</small></span>
+        <span class="deadline ${r.urgency}">${this.relativeDays(r.days)}</span>
+      </button>`).join('') :
+      (stats.totalAnimals ? '<p class="hint">Aucune échéance en cours. Un soin avec suivi ou une saillie ajoutera un rappel ici.</p>' :
+        '<p class="hint">Aucun caprin présent. Consultez le troupeau pour ajouter une fiche ou retrouver les sorties.</p>');
 
     const purges = data.getRecentDewormings();
     document.getElementById('dashboardPurges').innerHTML = purges.length
       ? `<div class="purge-list">
           ${purges.map(p => `
-            <div class="purge-row" data-action="animal-detail" data-id="${escapeHtml(p.animalId)}">
+            <button class="purge-row" data-action="animal-detail" data-id="${escapeHtml(p.animalId)}">
               <span class="purge-animal">${p.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(p.animalName)}</span>
               <span class="purge-produit">${escapeHtml(p.description)}</span>
               <span class="purge-date">
                 ${formatDate(p.date)}
                 <small>${this.depuisQuand(p.days)}</small>
               </span>
-            </div>
+            </button>
           `).join('')}
         </div>`
       : `<p class="empty-message">
@@ -362,19 +469,12 @@ class CaprinApp {
            « Purge / Vermifuge » pour le voir apparaître ici.
          </p>`;
 
-    const events = data.getRecentEvents(8);
-    document.getElementById('recentEvents').innerHTML = events.length
-      ? events.map(event => `
-          <div class="event-item">
-            <div>
-              <span class="event-emoji">${event.emoji}</span>
-              <strong>${escapeHtml(event.description)}</strong>
-              <br>
-              <small style="color: var(--gray);">${formatDate(event.date)}</small>
-            </div>
-          </div>
-        `).join('')
-      : '<p class="empty-message">Aucun événement pour le moment</p>';
+    const events = data.getRecentEvents(5);
+    el('recentEvents').innerHTML = events.length ? events.map(event => `
+      <button class="journal-row" data-action="animal-detail" data-id="${escapeHtml(event.animalId)}"
+        ${data.getAnimal(event.animalId) ? '' : 'disabled'}>
+        <span>${escapeHtml(event.description)}</span><small>${formatDate(event.date)}</small>
+      </button>`).join('') : '<p class="hint">Les prochains soins, pesées et traites apparaîtront ici.</p>';
   }
 
   // Ancienneté d'un soin, pour juger d'un coup d'œil s'il faut y revenir
@@ -395,25 +495,31 @@ class CaprinApp {
     return `dans ${days} j`;
   }
 
-  updateReminderBadge() {
+  updateReminderBadge(reminders = data.getReminders()) {
     const badge = document.getElementById('navReminderBadge');
-    const count = data.getReminders().filter(r => r.days <= 7).length;
+    const count = reminders.filter(r => r.days <= 7).length;
     badge.textContent = count;
     badge.hidden = count === 0;
   }
 
   renderReminders() {
     const list = document.getElementById('remindersList');
-    let reminders = data.getReminders();
+    const hidden = this.reminderFilter === 'hidden';
+    const all = data.getReminders(true);
+    const ignored = all.filter(r => data.dismissed.includes(r.id));
+    el('restoreRemindersBtn').hidden = !ignored.length;
+    let reminders = hidden ? ignored : all.filter(r => !data.dismissed.includes(r.id));
 
     if (this.reminderFilter === 'urgent') {
       reminders = reminders.filter(r => r.days <= 7);
-    } else if (this.reminderFilter) {
+    } else if (this.reminderFilter && !hidden) {
       reminders = reminders.filter(r => r.kind === this.reminderFilter);
     }
 
     if (!reminders.length) {
-      list.innerHTML = `<p class="empty-message">Rien à prévoir. Les échéances apparaissent dès qu'un accouplement ou une vaccination est enregistré.</p>`;
+      list.innerHTML = this.reminderFilter
+        ? '<p class="empty-message">Aucun rappel pour ce filtre. <button class="text-btn" data-action="all-reminders">Voir tous les rappels</button></p>'
+        : '<p class="empty-message">Aucun rappel en cours.</p>';
       return;
     }
 
@@ -422,22 +528,47 @@ class CaprinApp {
         <div class="reminder-icon">${REMINDER_ICONS[r.kind] || '📌'}</div>
         <div class="reminder-body">
           <div class="reminder-title">${escapeHtml(r.title)}</div>
-          <div class="reminder-animal" data-action="animal-detail" data-id="${escapeHtml(r.animalId)}">
+          <button class="reminder-animal text-btn" data-action="animal-detail" data-id="${escapeHtml(r.animalId)}">
             ${escapeHtml(r.animalName)}
-          </div>
+          </button>
           <div class="reminder-detail">${escapeHtml(r.detail)}</div>
         </div>
         <div class="reminder-side">
           <div class="reminder-date">${formatDate(r.date)}</div>
           <div class="reminder-days">${this.relativeDays(r.days)}</div>
-          <button class="btn btn-secondary btn-small" data-action="dismiss-reminder" data-id="${escapeHtml(r.id)}">Ignorer</button>
+          ${hidden ? `<button class="btn btn-secondary" data-action="restore-one" data-id="${escapeHtml(r.id)}">Réafficher</button>` :
+          `<div class="item-actions">
+            ${r.kind !== 'tarissement' ? `<button class="btn btn-primary btn-small" data-action="follow" data-id="${escapeHtml(r.id)}">${['vaccination', 'suivi'].includes(r.kind) ? 'Saisir le soin' : 'Enregistrer'}</button>` : ''}
+            <button class="btn btn-secondary btn-small" data-action="dismiss-reminder" data-id="${escapeHtml(r.id)}">Ignorer</button>
+          </div>`}
+
         </div>
       </div>
     `).join('');
   }
 
+  followReminder(id) {
+    const reminder = data.getReminders().find(r => r.id === id);
+    if (!reminder) return;
+    if (['suivi', 'vaccination'].includes(reminder.kind)) {
+      const source = data.health.find(h => h.id + '-' + reminder.kind === id);
+      if (!source) return;
+      this.openHealthModal(source.animalId);
+      this.followUpOf = source.id;
+      el('healthType').value = source.type;
+      el('healthDescription').value = source.description;
+      el('groupChoice').hidden = true;
+      el('healthAnimal').disabled = true;
+    } else {
+      el('addReproductionBtn').click();
+      el('reproFemale').value = reminder.animalId;
+      el('reproType').value = reminder.kind === 'diagnostic' ? 'diagnostic-gestation' : 'mise-bas';
+      this.updateReproFields(el('reproType').value);
+    }
+  }
+
   dismissReminder(id) {
-    data.dismissReminder(id);
+    if (!this.save(() => data.dismissReminder(id), 'Rappel ignoré · disponible dans le filtre « Rappels ignorés »')) return;
     this.renderReminders();
     this.updateReminderBadge();
   }
@@ -446,32 +577,19 @@ class CaprinApp {
   renderAnimals() {
     const list = document.getElementById('animalsList');
 
-    let animals = this.animalFilter === 'actifs' ? data.getActiveAnimals()
-      : this.animalFilter === 'sortis' ? data.getExitedAnimals()
-      : data.animals;
-
-    const normalize = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const search = normalize(this.animalSearch.trim());
-    if (search) {
-      animals = animals.filter(a =>
-        normalize(a.name).includes(search) ||
-        normalize(a.id).includes(search)
-      );
-    }
+    let animals = this.animalFilter === 'tous' ? [...data.animals]
+      : this.animalFilter === 'sortis' ? data.getExitedAnimals() : data.getActiveAnimals();
+    if (this.animalFilter === 'missing') animals = animals.filter(a => !data.getLatestWeight(a.id));
+    if (['M', 'F'].includes(this.animalFilter)) animals = animals.filter(a => a.gender === this.animalFilter);
+    const search = normalized(this.animalSearch);
+    if (search) animals = animals.filter(a => animalMatches(a, search));
 
     document.getElementById('matches').textContent = animals.length + (animals.length > 1 ? ' caprins' : ' caprin');
     document.getElementById('resetSearch').hidden = !search && this.animalFilter === 'actifs';
     if (!animals.length) {
-      list.innerHTML = search
-        ? '<p class="empty-message">Aucun caprin ne correspond à cette recherche</p>'
-        : this.animalFilter === 'sortis'
-          ? '<p class="empty-message">Aucune sortie enregistrée</p>'
-          : `<div class="empty-message">
-               <p>Aucun caprin enregistré.</p>
-               <button class="btn btn-secondary" data-action="seed-herd" style="margin-top:15px;">
-                 Réimporter les caprins du tableur
-               </button>
-             </div>`;
+      list.innerHTML = data.animals.length
+        ? '<p class="empty-message">Aucun caprin pour ces critères.</p>'
+        : '<p class="empty-message">Aucune fiche sur cet appareil. Vérifiez la synchronisation avant de créer votre première fiche.</p>';
       return;
     }
 
@@ -486,29 +604,29 @@ class CaprinApp {
       return `
         <div class="animal-card ${animal.exitDate ? 'exited' : ''}" data-action="animal-detail" data-id="${id}">
           <div class="animal-header">
-            <button class="animal-name" data-action="animal-detail" data-id="${id}">
+            <span class="animal-name">
               ${photo
                 ? `<img class="animal-thumb" src="${photo}" alt="">`
                 : `<span class="animal-thumb animal-thumb-empty">${animal.gender === 'F' ? '🐐' : '🐏'}</span>`}
               ${escapeHtml(animal.name)}
-            </button>
-            <span class="animal-gender">${animal.gender === 'F' ? '🐐' : '🐏'}</span>
+            </span>
+            <span class="gender-label">${animal.gender === 'F' ? 'Femelle' : 'Mâle'}</span>
           </div>
           ${animal.exitDate ? `<div class="exit-badge">📤 ${escapeHtml(EXIT_LABELS[animal.exitReason] || animal.exitReason)} le ${formatDate(animal.exitDate)}</div>` : ''}
           <div class="animal-info">
-            <span><strong>ID:</strong> ${id}</span>
+            <span><strong>N°</strong> ${escapeHtml(animalNumber(animal))}</span>
             <span><strong>Race:</strong> ${escapeHtml(animal.breed || 'Non spécifiée')}</span>
             <span><strong>Âge:</strong> ${formatAge(animal.birthDate)}</span>
             <span><strong>Statut:</strong> ${escapeHtml(animal.status || 'actif')}</span>
-            ${weight ? `<span><strong>Poids:</strong> ${weight.weight} kg</span>` : ''}
+            ${weight ? `<span><strong>Poids:</strong> ${escapeHtml(weight.weight)} kg · ${formatDate(weight.date)}</span>` : '<span>Sans pesée</span>'}
             ${children ? `<span><strong>Descendants:</strong> ${children}</span>` : ''}
           </div>
           <div class="animal-actions">
-            <button class="btn btn-primary btn-small" data-action="animal-edit" data-id="${id}">Modifier</button>
+            <button class="btn btn-primary btn-small" data-action="animal-detail" aria-label="Fiche de ${escapeHtml(showName(animal))}" data-id="${id}">Fiche</button>
             ${animal.exitDate
-              ? `<button class="btn btn-secondary btn-small" data-action="animal-return" data-id="${id}">Annuler la sortie</button>`
-              : `<button class="btn btn-secondary btn-small" data-action="animal-exit" data-id="${id}">Sortie</button>`}
-            <button class="btn btn-danger btn-small" data-action="animal-delete" data-id="${id}">Suppr.</button>
+              ? `<button class="btn btn-secondary btn-small" data-action="animal-return" data-id="${id}">Réintégrer</button>`
+              : `<button class="btn btn-secondary btn-small" data-action="add-weight" data-id="${id}">+ Pesée</button>
+                 <button class="btn btn-secondary btn-small" data-action="add-health" data-id="${id}">+ Soin</button>`}
           </div>
         </div>
       `;
@@ -526,10 +644,14 @@ class CaprinApp {
     const { mother, father } = data.getParents(animal);
     const children = data.getChildren(animalId);
     const gain = data.getDailyGain(animalId);
-    const totalMilk = production.reduce((sum, p) => sum + parseFloat(p.quantity || 0), 0);
+    const totalMilk = milkTotal(production);
+    const related = data.reproduction.filter(r => r.femaleId === animalId || r.maleId === animalId).sort(byLatest);
+    const openSections = this.detailId === animalId && el('detailModal').open
+      ? [...el('detailContent').querySelectorAll('details[open]')].map(d => d.id) : [];
+    this.detailId = animalId;
 
     const parentLink = (parent, role) => parent
-      ? `<span class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(parent.id)}">${escapeHtml(parent.name)}</span>`
+      ? `<button class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(parent.id)}">${escapeHtml(parent.name)}</button>`
       : `<span class="pedigree-empty">${role} inconnu${role === 'Mère' ? 'e' : ''}</span>`;
 
     const photo = data.getPhoto(animalId);
@@ -548,10 +670,10 @@ class CaprinApp {
           ${photo ? `<button class="btn btn-danger btn-small" data-action="delete-photo" data-id="${id}">Supprimer</button>` : ''}
         </div>
       </div>
-      ${animal.exitDate ? `<div class="exit-banner">📤 Sorti du troupeau le ${formatDate(animal.exitDate)} — ${escapeHtml(EXIT_LABELS[animal.exitReason] || animal.exitReason)}${animal.exitPrice ? ` (${animal.exitPrice} €)` : ''}${animal.exitNotes ? `<br><small>${escapeHtml(animal.exitNotes)}</small>` : ''}</div>` : ''}
+      ${animal.exitDate ? `<div class="exit-banner">📤 Sorti du troupeau le ${formatDate(animal.exitDate)} — ${escapeHtml(EXIT_LABELS[animal.exitReason] || animal.exitReason)}${animal.exitPrice ? ` (${escapeHtml(animal.exitPrice)} €)` : ''}${animal.exitNotes ? `<br><small>${escapeHtml(animal.exitNotes)}</small>` : ''}</div>` : ''}
 
       <div class="detail-block">
-        <p><strong>ID:</strong> ${id}</p>
+        <p><strong>N°</strong> ${escapeHtml(animalNumber(animal))}</p>
         <p><strong>Sexe:</strong> ${animal.gender === 'F' ? 'Femelle' : 'Mâle'}</p>
         <p><strong>Race:</strong> ${escapeHtml(animal.breed || 'Non spécifiée')}</p>
         <p><strong>Naissance:</strong> ${formatDate(animal.birthDate)} (${formatAge(animal.birthDate)})</p>
@@ -559,7 +681,8 @@ class CaprinApp {
         ${animal.notes ? `<p><strong>Notes:</strong> ${escapeHtml(animal.notes)}</p>` : ''}
       </div>
 
-      <h3>🧬 Filiation</h3>
+      <details id="familyDetails">
+      <summary>Filiation · ${countLabel(children.length, 'descendant')}</summary>
       <div class="pedigree">
         <div class="pedigree-parents">
           <div><span class="pedigree-role">Mère</span> ${parentLink(mother, 'Mère')}</div>
@@ -569,35 +692,39 @@ class CaprinApp {
           <span class="pedigree-role">Descendants (${children.length})</span>
           ${children.length
             ? `<div class="pedigree-list">${children.map(c => `
-                <span class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(c.id)}">
+                <button class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(c.id)}">
                   ${c.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(c.name)} <small>${formatDate(c.birthDate)}</small>
-                </span>`).join('')}</div>`
+                </button>`).join('')}</div>`
             : '<span class="pedigree-empty">Aucun descendant enregistré</span>'}
         </div>
       </div>
 
+      </details>
+      <details id="weightDetails">
+      <summary>Croissance · ${countLabel(weights.length, 'pesée')}${weights.length ? ' · ' + escapeHtml(weights.at(-1).weight) + ' kg' : ''}</summary>
       <div class="detail-heading">
-        <h3>⚖️ Croissance (${weights.length} pesée${weights.length > 1 ? 's' : ''})</h3>
         <button class="btn btn-primary btn-small" data-action="add-weight" data-id="${id}">+ Pesée</button>
       </div>
       ${gain !== null ? `<p class="hint">Gain moyen : <strong>${gain} g/jour</strong> depuis la première pesée</p>` : ''}
       ${weights.length
-        ? Charts.line(weights.map(w => ({ label: formatDate(w.date), value: w.weight })), { unit: ' kg' })
+        ? Charts.line(weights.map(w => ({ label: formatDate(w.date), value: Number(w.weight) })), { unit: ' kg' })
         : '<p class="empty-message">Aucune pesée enregistrée</p>'}
       ${weights.length ? `
         <div class="weight-list">
-          ${weights.slice().reverse().slice(0, 8).map(w => `
+          ${weights.slice().reverse().map(w => `
             <div class="weight-row">
               <span>${formatDate(w.date)}</span>
-              <strong>${w.weight} kg</strong>
+              <strong>${escapeHtml(w.weight)} kg</strong>
               <button class="btn btn-secondary btn-small" data-action="edit-weight" data-id="${escapeHtml(w.id)}" data-animal="${id}">Modifier</button>
-              <button class="btn btn-danger btn-small" data-action="delete-weight" data-id="${escapeHtml(w.id)}" data-animal="${id}">×</button>
+              <button class="btn btn-danger btn-small" aria-label="Supprimer cette pesée" data-action="delete-weight" data-id="${escapeHtml(w.id)}" data-animal="${id}">×</button>
             </div>
           `).join('')}
         </div>` : ''}
 
+      </details>
+      <details id="healthDetails">
+      <summary>Santé · ${countLabel(health.length, 'soin')}</summary>
       <div class="detail-heading">
-        <h3>🏥 Santé (${health.length})</h3>
         <button class="btn btn-primary btn-small" data-action="add-health" data-id="${id}">+ Soin</button>
       </div>
       ${health.length
@@ -605,7 +732,7 @@ class CaprinApp {
             <div class="detail-item">
               <strong>${escapeHtml(h.description)}</strong>
               <span class="health-tag ${escapeHtml(h.type)}">${escapeHtml(HEALTH_LABELS[h.type] || h.type)}</span>
-              <br><small>${formatDate(h.date)}${h.cost ? ` · ${h.cost} €` : ''}</small>
+              <br><small>${formatDate(h.date)}${h.cost ? ` · ${escapeHtml(h.cost)} €` : ''}</small>
               ${h.notes ? `<br><small>${escapeHtml(h.notes)}</small>` : ''}
               <div class="item-actions">
                 <button class="btn btn-secondary btn-small" data-action="edit-health" data-id="${escapeHtml(h.id)}" data-animal="${id}">Modifier</button>
@@ -615,30 +742,37 @@ class CaprinApp {
           `).join('')
         : '<p class="empty-message">Aucun événement de santé</p>'}
 
-      <h3>🥛 Production (${production.length} saisies · ${totalMilk.toFixed(1)} L)</h3>
-      ${production.length
-        ? production.slice(0, 10).map(p => `
-            <div class="detail-item">
-              <strong>${p.quantity} L</strong> — ${formatDate(p.date)}
-              ${p.quality ? `<br><small>${escapeHtml(p.quality)}</small>` : ''}
-            </div>
-          `).join('')
-        : '<p class="empty-message">Aucune production enregistrée</p>'}
-
+      </details>
+      <details id="reproDetails">
+        <summary>Reproduction · ${countLabel(related.length, 'événement')}</summary>
+        ${related.map(event => `<p class="detail-item">${formatDate(event.date)} · ${escapeHtml(REPRO_LABELS[event.type] || event.type)}
+          ${event.result ? ' · ' + escapeHtml(DIAGNOSES[event.result]) : ''}
+          <br>${escapeHtml(event.notes)}</p>`).join('') || '<p class="hint">Aucun événement enregistré.</p>'}
+      </details>
+      ${animal.gender === 'F' || production.length ? `
+        <details id="milkDetails">
+          <summary>Lait · ${countLabel(production.length, 'traite')} · ${litres(totalMilk)}</summary>
+          ${production.slice(0, 5).map(p => `<p class="detail-item">${formatDate(p.date)} · ${escapeHtml(p.time || 'Heure non renseignée')} · ${litres(Number(p.quantity))}</p>`).join('')}
+          <button class="text-btn" data-action="history-milk" data-id="${id}">Journal complet →</button>
+        </details>` : ''}
       <div class="form-actions">
         <button class="btn btn-primary" data-action="animal-edit" data-id="${id}">Modifier la fiche</button>
         ${animal.exitDate
           ? `<button class="btn btn-secondary" data-action="animal-return" data-id="${id}">Annuler la sortie</button>`
-          : `<button class="btn btn-secondary" data-action="animal-exit" data-id="${id}">Sortie du troupeau</button>`}
+          : `<button class="btn btn-secondary" data-action="animal-exit" data-id="${id}">Sortie ou archivage</button>`}
       </div>
     `;
 
+    openSections.forEach(key => { if (el(key)) el(key).open = true; });
     this.openModal('detailModal');
   }
 
   openAnimalModal() {
     this.editingAnimalId = null;
     this.resetForm('animalForm');
+    el('initialWeight').hidden = !!this.editingAnimalId;
+    el('firstWeightDate').required = false;
+    this.setToday('firstWeightDate');
     document.getElementById('animalModalTitle').textContent = 'Ajouter un caprin';
     this.populateAnimalSelect('animalMother', 'F', { placeholder: 'Inconnue' });
     this.populateAnimalSelect('animalFather', 'M', { placeholder: 'Inconnu' });
@@ -651,17 +785,19 @@ class CaprinApp {
 
     this.editingAnimalId = animalId;
     this.resetForm('animalForm');
+    el('initialWeight').hidden = !!this.editingAnimalId;
+    el('firstWeightDate').required = false;
+    this.setToday('firstWeightDate');
     document.getElementById('animalModalTitle').textContent = 'Modifier un caprin';
 
     this.populateAnimalSelect('animalMother', 'F', { placeholder: 'Inconnue', exclude: animalId });
     this.populateAnimalSelect('animalFather', 'M', { placeholder: 'Inconnu', exclude: animalId });
 
-    document.getElementById('animalId').value = animal.id;
+    el('animalId').value = animalNumber(animal);
     document.getElementById('animalName').value = animal.name || '';
     document.getElementById('animalGender').value = animal.gender || '';
     document.getElementById('animalBreed').value = animal.breed || '';
     document.getElementById('animalBirth').value = animal.birthDate || '';
-    document.getElementById('animalWeight').value = data.getLatestWeight(animalId)?.weight ?? '';
     document.getElementById('animalMother').value = animal.motherId || '';
     document.getElementById('animalFather').value = animal.fatherId || '';
     document.getElementById('animalStatus').value = animal.status || 'actif';
@@ -675,13 +811,16 @@ class CaprinApp {
     const id = document.getElementById('animalId').value.trim();
     const weightValue = parseFloat(document.getElementById('animalWeight').value);
 
-    if (id !== this.editingAnimalId && data.animalIdExists(id)) {
+    const editing = this.editingAnimalId;
+    if (!id || !el('animalName').value.trim()) return alert('Le numéro et le nom sont obligatoires.');
+    if (editing && !data.getAnimal(editing)) return alert('Cette fiche n’existe plus.');
+    if (id !== data.getAnimal(editing)?.number && data.animalIdExists(id, editing)) {
       alert(`L'identifiant "${id}" est déjà utilisé par un autre caprin.`);
       return;
     }
 
     const animal = {
-      id,
+      number: id,
       name: document.getElementById('animalName').value.trim(),
       gender: document.getElementById('animalGender').value,
       breed: document.getElementById('animalBreed').value.trim(),
@@ -692,39 +831,29 @@ class CaprinApp {
       notes: document.getElementById('animalNotes').value.trim()
     };
 
-    if (this.editingAnimalId) {
-      data.updateAnimal(this.editingAnimalId, animal);
-      // Une nouvelle valeur de poids devient une pesée du jour
-      const current = data.getLatestWeight(id);
-      if (weightValue > 0 && (!current || current.weight !== weightValue)) {
-        data.addWeight({ animalId: id, date: toISODate(today()), weight: weightValue });
-      }
-    } else {
-      data.addAnimal(animal);
-      if (weightValue > 0) {
-        data.addWeight({ animalId: id, date: animal.birthDate || toISODate(today()), weight: weightValue });
-      }
+    if (data.wouldCycle(editing || id, [animal.motherId, animal.fatherId])) {
+      return alert('Filiation impossible. Un parent ne peut pas être un descendant de ce caprin.');
     }
+    const weighedOn = el('firstWeightDate').value;
+    if (!editing && weightValue > 0 && (!weighedOn || weighedOn < animal.birthDate)) {
+      return alert('La première pesée doit avoir lieu à partir de la naissance.');
+    }
+    if (editing && animal.birthDate !== data.getAnimal(editing).birthDate &&
+        data.getWeightsByAnimal(editing).some(w => w.date < animal.birthDate)) {
+      return alert('Une pesée précède cette date de naissance. Vérifiez l’historique.');
+    }
+    if (!this.save(() => {
+      if (editing) data.updateAnimal(editing, animal);
+      else {
+        data.addAnimal({ ...animal, id });
+        if (weightValue > 0) data.addWeight({ animalId: id, date: weighedOn, weight: weightValue });
+      }
+    }, editing ? 'Fiche modifiée' : 'Caprin ajouté')) return;
 
     this.editingAnimalId = null;
     this.closeAllModals();
-    this.refresh();
-  }
-
-  deleteAnimal(animalId) {
-    const animal = data.getAnimal(animalId);
-    if (!animal) return;
-
-    const children = data.getChildren(animalId).length;
-    const warning = children
-      ? `\n\n${children} descendant(s) perdront le lien vers ce parent.`
-      : '';
-
-    if (confirm(`Supprimer définitivement ${animal.name} et ses pesées ?${warning}\n\nPour un animal vendu ou mort, préférez "Sortie du troupeau" qui conserve l'historique.`)) {
-      data.deleteAnimal(animalId);
-      this.closeAllModals();
-      this.refresh();
-    }
+    if (!editing && this.currentPage === 'animals') this.showHerd('actifs');
+    else this.refresh();
   }
 
   // ---------- Sortie du troupeau ----------
@@ -734,7 +863,7 @@ class CaprinApp {
 
     this.exitingAnimalId = animalId;
     this.resetForm('exitForm');
-    document.getElementById('exitAnimalName').textContent = `${animal.name} (${animal.id})`;
+    document.getElementById('exitAnimalName').textContent = showName(animal);
     this.setToday('exitDate');
     document.getElementById('exitPriceField').style.display = 'none';
     this.closeModal('detailModal');
@@ -742,12 +871,14 @@ class CaprinApp {
   }
 
   saveExit() {
-    data.recordExit(this.exitingAnimalId, {
+    const animal = data.getAnimal(this.exitingAnimalId);
+    if (!animal || el('exitDate').value < animal.birthDate) return alert('Vérifiez la fiche et la date de sortie.');
+    if (!this.save(() => data.recordExit(this.exitingAnimalId, {
       date: document.getElementById('exitDate').value,
       reason: document.getElementById('exitReason').value,
-      price: parseFloat(document.getElementById('exitPrice').value) || null,
+      price: el('exitReason').value === 'vendu' ? parseFloat(el('exitPrice').value) || null : null,
       notes: document.getElementById('exitNotes').value.trim()
-    });
+    }), 'Fiche conservée parmi les sorties et archives')) return;
 
     this.exitingAnimalId = null;
     this.closeAllModals();
@@ -759,65 +890,56 @@ class CaprinApp {
     if (!animal) return;
 
     if (confirm(`Réintégrer ${animal.name} dans le troupeau ?`)) {
-      data.cancelExit(animalId);
+      if (!this.save(() => data.cancelExit(animalId), 'Caprin réintégré')) return;
       this.closeAllModals();
       this.refresh();
     }
   }
 
   // ---------- Pesées ----------
-  openWeightModal(animalId) {
-    const animal = data.getAnimal(animalId);
-    if (!animal) return;
-
-    this.weighingAnimalId = animalId;
-    this.editingWeightId = null;
+  openWeightModal(animalId = '', weightId = null) {
+    const entry = weightId ? data.getWeight(weightId) : null;
+    this.editingWeightId = weightId;
+    this.returnToDetail = el('detailModal').open;
     this.resetForm('weightForm');
-    document.getElementById('weightModalTitle').textContent = '⚖️ Nouvelle pesée';
-    document.getElementById('weightAnimalName').textContent = `${animal.name} (${animal.id})`;
-    this.setToday('weightDate');
+    this.populateAnimalSelect('weightAnimal', null, { include: animalId });
+    el('weightAnimal').disabled = !!animalId;
+    el('weightAnimal').value = animalId;
+    el('weightModalTitle').textContent = entry ? 'Modifier la pesée' : 'Nouvelle pesée';
+    el('weightDate').value = entry?.date || toISODate(today());
+    el('weightValue').value = entry?.weight ?? '';
+    this.showPreviousWeight();
     this.openModal('weightModal');
   }
 
-  editWeight(weightId, animalId) {
-    const entry = data.getWeight(weightId);
-    const animal = data.getAnimal(animalId);
-    if (!entry || !animal) return;
-
-    this.weighingAnimalId = animalId;
-    this.editingWeightId = weightId;
-    this.resetForm('weightForm');
-    document.getElementById('weightModalTitle').textContent = '⚖️ Modifier la pesée';
-    document.getElementById('weightAnimalName').textContent = `${animal.name} (${animal.id})`;
-    document.getElementById('weightDate').value = entry.date || '';
-    document.getElementById('weightValue').value = entry.weight;
-
-    this.closeModal('detailModal');
-    this.openModal('weightModal');
+  showPreviousWeight() {
+    const id = el('weightAnimal').value;
+    const last = data.getLatestWeight(id);
+    el('previousWeight').textContent = last ? `Dernière pesée : ${last.weight} kg le ${formatDate(last.date)}` : '';
   }
 
   saveWeight() {
-    const animalId = this.weighingAnimalId;
-    const entry = {
-      animalId,
-      date: document.getElementById('weightDate').value,
-      weight: parseFloat(document.getElementById('weightValue').value)
-    };
-
-    if (this.editingWeightId) {
-      data.updateWeight(this.editingWeightId, entry);
-      this.editingWeightId = null;
-    } else {
-      data.addWeight(entry);
+    const animalId = el('weightAnimal').value;
+    const animal = data.getAnimal(animalId);
+    const entry = { animalId, date: el('weightDate').value, weight: Number(el('weightValue').value) };
+    if (!animal || entry.date < animal.birthDate || (animal.exitDate && entry.date > animal.exitDate)) {
+      return alert('La date de pesée doit correspondre à la présence du caprin.');
     }
-
+    const edit = this.editingWeightId;
+    if (edit && !data.getWeight(edit)) return alert('Cette pesée n’existe plus.');
+    if (data.getWeightsByAnimal(animalId).some(w => w.id !== edit && w.date === entry.date) &&
+        !confirm('Une pesée existe déjà à cette date. Enregistrer une autre mesure ?')) return;
+    if (!this.save(() => edit ? data.updateWeight(edit, entry) : data.addWeight(entry),
+      `${animal.name} · ${entry.weight} kg enregistrés`)) return;
     this.closeModal('weightModal');
-    this.showAnimalDetail(animalId);
+    if (this.returnToDetail) this.showAnimalDetail(animalId);
     this.refresh();
   }
 
   deleteWeight(weightId, animalId) {
-    data.deleteWeight(weightId);
+    const w = data.getWeight(weightId);
+    if (!w || !confirm(`Supprimer la pesée de ${w.weight} kg du ${formatDate(w.date)} ?`)) return;
+    if (!this.save(() => data.deleteWeight(weightId), 'Pesée supprimée')) return;
     this.showAnimalDetail(animalId);
     this.refresh();
   }
@@ -853,7 +975,7 @@ class CaprinApp {
 
     this.readPhoto(file)
       .then(dataUrl => {
-        data.setPhoto(animalId, dataUrl);
+        if (!this.save(() => data.setPhoto(animalId, dataUrl), 'Photo ajoutée')) return;
         this.showAnimalDetail(animalId);
         this.renderAnimals();
       })
@@ -868,56 +990,77 @@ class CaprinApp {
 
   removePhoto(animalId) {
     if (confirm('Supprimer la photo de ce caprin ?')) {
-      data.deletePhoto(animalId);
+      if (!this.save(() => data.deletePhoto(animalId), 'Photo supprimée')) return;
       this.showAnimalDetail(animalId);
       this.renderAnimals();
     }
   }
 
   // ---------- Santé ----------
-  // Ouvre la saisie d'un soin, éventuellement depuis la fiche d'un animal
-  openHealthModal(animalId = null) {
-    this.healthForAnimalId = animalId;
-    this.editingHealthId = null;
+  openHealthModal(animalId = null, event = null) {
+    this.healthForAnimalId = el('detailModal').open ? animalId : null;
+    this.editingHealthId = event?.id || null;
+    this.followUpOf = event?.followUpOf || null;
     this.resetForm('healthForm');
-    this.populateAnimalSelect('healthAnimal');
-    this.setToday('healthDate');
-    document.getElementById('healthModalTitle').textContent = 'Ajouter un événement de santé';
+    this.populateAnimalSelect('healthAnimal', null, { include: event?.animalId || animalId });
+    el('groupChoice').hidden = !!event || !!animalId;
+    el('groupCare').checked = false;
+    el('careAnimals').replaceChildren();
+    this.toggleCareGroup();
+    el('healthModalTitle').textContent = event ? 'Modifier le soin' : 'Ajouter un soin';
+    el('healthDate').value = event?.date || toISODate(today());
+    el('healthAnimal').value = event?.animalId || animalId || '';
+    el('healthAnimal').disabled = !!this.followUpOf;
+    el('healthType').value = event?.type || '';
+    el('healthDescription').value = event?.description || '';
+    el('healthCost').value = event?.cost || '';
+    el('healthNotes').value = event?.notes || '';
+    el('nextCare').value = event?.nextDate || '';
+    this.openModal('healthModal');
+  }
 
-    if (animalId) {
-      document.getElementById('healthAnimal').value = animalId;
-      this.closeModal('detailModal');
+  editHealth(id, animalId = null) {
+    const event = data.getHealthEvent(id);
+    if (event) this.openHealthModal(animalId, event);
+  }
+
+  toggleCareGroup() {
+    const group = el('groupCare').checked;
+    el('singleCare').hidden = group;
+    el('healthAnimal').required = !group;
+    el('careGroup').hidden = !group;
+    if (group && !el('careAnimals').children.length) {
+      el('careAnimals').innerHTML = data.getActiveAnimals().sort((a,b) => a.name.localeCompare(b.name)).map(a =>
+        `<label class="choice"><input type="checkbox" value="${escapeHtml(a.id)}">${escapeHtml(showName(a))}</label>`
+      ).join('');
     }
-    this.openModal('healthModal');
+    this.showCareCount();
   }
 
-  editHealth(eventId, retourAnimalId = null) {
-    const event = data.getHealthEvent(eventId);
-    if (!event) return;
-
-    this.editingHealthId = eventId;
-    this.healthForAnimalId = retourAnimalId;
-    this.resetForm('healthForm');
-    this.populateAnimalSelect('healthAnimal');
-    document.getElementById('healthModalTitle').textContent = 'Modifier un événement de santé';
-
-    document.getElementById('healthAnimal').value = event.animalId;
-    document.getElementById('healthType').value = event.type;
-    document.getElementById('healthDescription').value = event.description || '';
-    document.getElementById('healthDate').value = event.date || '';
-    document.getElementById('healthCost').value = event.cost || '';
-    document.getElementById('healthNotes').value = event.notes || '';
-
-    this.closeModal('detailModal');
-    this.openModal('healthModal');
+  selectedCare() {
+    return [...el('careAnimals').querySelectorAll('input:checked')].map(box => box.value);
   }
 
-  renderHealth(typeFilter = '') {
+  showCareCount() {
+    const count = this.selectedCare().length;
+    el('careAll').checked = count > 0 && count === el('careAnimals').children.length;
+    el('careAll').indeterminate = count > 0 && !el('careAll').checked;
+    el('careCount').textContent = countLabel(count, 'caprin') + ' · ' +
+      (count * Number(el('healthCost').value)).toLocaleString('fr-FR', {style:'currency', currency:'EUR'}) + ' au total';
+  }
+
+  renderHealth(typeFilter = el('healthFilter').value) {
     const list = document.getElementById('healthList');
     let events = [...data.health];
 
     if (typeFilter) events = events.filter(h => h.type === typeFilter);
-    events.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const query = normalized(el('healthSearch').value);
+    if (query) events = events.filter(h => animalMatches(data.getAnimal(h.animalId), query)
+      || normalized(h.description).includes(query) || normalized(h.notes).includes(query));
+    events.sort(byLatest);
+    const cost = events.reduce((sum, e) => sum + (Number(e.cost) || 0), 0);
+    el('careSummary').textContent = countLabel(events.length, 'soin') + ' · ' +
+      cost.toLocaleString('fr-FR', {style:'currency', currency:'EUR'}) + ' pour la sélection';
 
     if (!events.length) {
       list.innerHTML = '<p class="empty-message">Aucun événement de santé enregistré</p>';
@@ -933,8 +1076,10 @@ class CaprinApp {
             <span class="health-date">${formatDate(event.date)}</span>
           </div>
           <div class="health-description">${escapeHtml(event.description)}</div>
-          <div class="health-animal">${escapeHtml(animal?.name || 'Inconnu')}</div>
-          ${event.cost ? `<small style="color: var(--warning);">Coût: ${event.cost}€</small>` : ''}
+          <button class="text-btn" data-action="animal-detail" data-id="${escapeHtml(event.animalId)}">${escapeHtml(showName(animal))}</button>
+          ${event.notes ? `<p>${escapeHtml(event.notes)}</p>` : ''}
+          ${event.nextDate ? `<small>Suivi prévu le ${formatDate(event.nextDate)}</small>` : ''}
+          ${event.cost ? `<small>Coût : ${escapeHtml(event.cost)} €</small>` : ''}
           <div class="item-actions">
             <button class="btn btn-primary btn-small" data-action="edit-health" data-id="${escapeHtml(event.id)}">Modifier</button>
             <button class="btn btn-danger btn-small" data-action="delete-health" data-id="${escapeHtml(event.id)}">Supprimer</button>
@@ -945,34 +1090,46 @@ class CaprinApp {
   }
 
   saveHealth() {
+    const ids = el('groupCare').checked ? this.selectedCare() : [el('healthAnimal').value];
+    if (!ids.length) return alert('Sélectionnez au moins un caprin.');
     const event = {
-      animalId: document.getElementById('healthAnimal').value,
-      type: document.getElementById('healthType').value,
-      description: document.getElementById('healthDescription').value.trim(),
-      date: document.getElementById('healthDate').value,
-      cost: parseFloat(document.getElementById('healthCost').value) || 0,
-      notes: document.getElementById('healthNotes').value.trim()
+      type: el('healthType').value, description: el('healthDescription').value.trim(),
+      date: el('healthDate').value, cost: Number(el('healthCost').value),
+      notes: el('healthNotes').value.trim(), nextDate: el('nextCare').value || null,
+      followUpOf: this.followUpOf
     };
-
-    if (this.editingHealthId) {
-      data.updateHealthEvent(this.editingHealthId, event);
-      this.editingHealthId = null;
-    } else {
-      data.addHealthEvent(event);
+    if (!event.description) return alert('Précisez le soin.');
+    if (event.nextDate && event.nextDate <= event.date) return alert('Choisissez une date de suivi après le soin.');
+    const previous = this.editingHealthId && data.getHealthEvent(this.editingHealthId);
+    if (this.editingHealthId && !previous) return alert('Le soin n’existe plus.');
+    const affected = ids.map(id => data.getAnimal(id));
+    if (this.followUpOf && !previous) {
+      const origin = data.getHealthEvent(this.followUpOf);
+      if (!origin || origin.date > event.date || data.health.some(h => h.followUpOf === this.followUpOf)) {
+        return alert('Vérifiez la date et le soin d’origine. Ce rappel est peut-être déjà traité.');
+      }
     }
-
-    const retour = this.healthForAnimalId;
-    this.healthForAnimalId = null;
-    this.closeAllModals();
+    const invalid = affected.filter(a => !a || a.birthDate > event.date || (a.exitDate && a.exitDate < event.date));
+    if (invalid.length) return alert('Vérifiez la présence à cette date de : ' + invalid.map(showName).join(', '));
+    const duplicates = affected.filter(a => data.getHealthByAnimal(a.id).some(h =>
+      h.id !== this.editingHealthId && h.date === event.date && h.type === event.type &&
+      normalized(h.description) === normalized(event.description)));
+    if (duplicates.length && !confirm('Soin identique déjà enregistré pour ' + duplicates.map(showName).join(', ') +
+      '. Confirmer une autre intervention ?')) return;
+    if (ids.length > 1 && !confirm(`${event.description} · ${formatDate(event.date)}
+${ids.length} caprins · ${(event.cost * ids.length).toFixed(2)} € au total. Enregistrer ?`)) return;
+    if (!this.save(() => {
+      if (previous) data.updateHealthEvent(previous.id, { ...event, animalId: ids[0] });
+      else ids.forEach(animalId => data.addHealthEvent({ ...event, animalId }));
+    }, countLabel(ids.length, 'soin enregistré', 'soins enregistrés'))) return;
+    this.closeModal('healthModal');
     this.refresh();
-
-    // Saisi depuis une fiche: on y revient pour enchaîner
-    if (retour) this.showAnimalDetail(retour);
+    if (this.healthForAnimalId) this.showAnimalDetail(this.healthForAnimalId);
   }
 
   deleteHealthEvent(eventId, retourAnimalId = null) {
     if (confirm('Supprimer cet événement?')) {
-      data.deleteHealthEvent(eventId);
+      if (!this.save(() => data.deleteHealthEvent(eventId), 'Soin supprimé')) return;
       this.refresh();
       if (retourAnimalId) this.showAnimalDetail(retourAnimalId);
     }
@@ -980,95 +1137,100 @@ class CaprinApp {
 
   // ---------- Production ----------
   renderProduction() {
-    const list = document.getElementById('productionList');
-
-    const total = data.production.reduce((sum, p) => sum + parseFloat(p.quantity || 0), 0);
+    const filter = el('milkAnimal').value;
+    this.populateAnimalSelect('milkAnimal', 'F', { all: true, placeholder: 'Toutes les chèvres' });
+    if (filter && data.getAnimal(filter)) el('milkAnimal').value = filter;
+    const total = milkTotal(data.production);
     const days = new Set(data.production.map(p => p.date)).size;
+    el('totalLitres').textContent = litres(total);
+    el('averageProduction').textContent = days ? litres(total / days) : '—';
+    el('productionChart').innerHTML =
+      Charts.bars(data.getMonthlyProduction(12).map(m => ({ label: m.label, value: m.total })), { unit: ' L' });
+    el('topProducers').innerHTML = Charts.ranking(data.getTopProducers(5, 30));
+    this.renderMilkHistory();
+  }
 
-    document.getElementById('totalLitres').textContent = total.toFixed(1) + 'L';
-    document.getElementById('averageProduction').textContent =
-      (days ? (total / days).toFixed(1) : '0') + 'L';
-
-    document.getElementById('productionChart').innerHTML =
-      Charts.bars(data.getMonthlyProduction(12).map(m => ({ label: m.label, value: m.total })), { unit: 'L' });
-    document.getElementById('topProducers').innerHTML =
-      Charts.ranking(data.getTopProducers(5, 30));
-
-    if (!data.production.length) {
-      list.innerHTML = '<p class="empty-message">Aucune production enregistrée</p>';
-      return;
+  renderMilkHistory(limit = 40) {
+    this.milkLimit = limit;
+    const date = el('milkDay').value;
+    const id = el('milkAnimal').value;
+    const records = data.production.filter(p => (!date || date === p.date) && (!id || id === p.animalId)).sort(byLatest);
+    el('milkSummary').textContent = countLabel(records.length, 'traite') + ' · ' + litres(milkTotal(records)) + ' pour la sélection';
+    const days = new Map();
+    for (const record of records) {
+      if (!days.has(record.date)) days.set(record.date, []);
+      days.get(record.date).push(record);
     }
-
-    const productions = [...data.production]
-      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
-      .slice(0, 60);
-
-    list.innerHTML = productions.map(prod => {
-      const animal = data.getAnimal(prod.animalId);
-      return `
+    let html = '';
+    let displayed = 0;
+    for (const [day, entries] of days) {
+      if (displayed >= limit) break;
+      html += `<div class="milk-day"><strong>${formatDate(day)}</strong>
+        <span>${countLabel(entries.length, 'traite')} · ${litres(milkTotal(entries))}</span></div>`;
+      displayed += entries.length;
+      html += entries.map(prod => `
         <div class="production-item">
           <div class="production-info">
-            <div class="production-animal">${escapeHtml(animal?.name || 'Inconnu')}</div>
-            <div class="production-date">${formatDate(prod.date)}</div>
-            ${prod.quality ? `<small style="color: var(--gray);">${escapeHtml(prod.quality)}</small>` : ''}
+            <div class="production-animal">${escapeHtml(showName(data.getAnimal(prod.animalId)))}</div>
+            <div class="production-date">${escapeHtml(prod.time || 'Heure non renseignée')}</div>
+            ${prod.quality ? `<small>${escapeHtml(prod.quality)}</small>` : ''}
           </div>
-          <div class="production-quantity">${prod.quantity}L</div>
+          <div class="production-quantity">${litres(Number(prod.quantity))}</div>
           <div class="item-actions">
-            <button class="btn btn-primary btn-small" data-action="edit-production" data-id="${escapeHtml(prod.id)}">Modifier</button>
-            <button class="btn btn-danger btn-small" data-action="delete-production" data-id="${escapeHtml(prod.id)}">Supprimer</button>
+            <button class="btn btn-secondary btn-small" data-action="edit-production" data-id="${escapeHtml(prod.id)}">Modifier</button>
+            <button class="text-btn danger" data-action="delete-production" data-id="${escapeHtml(prod.id)}">Supprimer</button>
           </div>
-        </div>
-      `;
-    }).join('');
+        </div>`).join('');
+    }
+    this.milkLimit = displayed;
+    if (displayed < records.length) html += '<button class="btn btn-secondary" data-action="more-milk">Voir les jours précédents</button>';
+    el('productionList').innerHTML = html || '<p class="empty-message">Aucune traite pour cette sélection.</p>';
   }
 
   editProduction(prodId) {
     const prod = data.getProduction(prodId);
     if (!prod) return;
-
     this.editingProductionId = prodId;
     this.resetForm('productionForm');
-    this.populateAnimalSelect('productionAnimal', 'F');
-    document.getElementById('productionModalTitle').textContent = 'Modifier une production de lait';
-
-    document.getElementById('productionAnimal').value = prod.animalId;
-    document.getElementById('productionDate').value = prod.date || '';
-    document.getElementById('productionQuantity').value = prod.quantity;
-    document.getElementById('productionQuality').value = prod.quality || '';
-
+    this.populateAnimalSelect('productionAnimal', 'F', { include: prod.animalId });
+    el('productionModalTitle').textContent = 'Modifier cette traite';
+    el('productionAnimal').value = prod.animalId;
+    el('productionDate').value = prod.date;
+    el('productionTime').required = !!prod.time;
+    el('productionTime').value = prod.time || '';
+    el('productionQuantity').value = prod.quantity;
+    el('productionQuality').value = prod.quality || '';
     this.openModal('productionModal');
   }
 
   saveProduction() {
     const prod = {
-      animalId: document.getElementById('productionAnimal').value,
-      date: document.getElementById('productionDate').value,
-      quantity: parseFloat(document.getElementById('productionQuantity').value),
-      quality: document.getElementById('productionQuality').value.trim()
+      animalId: el('productionAnimal').value, date: el('productionDate').value,
+      time: el('productionTime').value, quantity: Number(el('productionQuantity').value),
+      quality: el('productionQuality').value.trim()
     };
-
-    if (this.editingProductionId) {
-      data.updateProduction(this.editingProductionId, prod);
-      this.editingProductionId = null;
-    } else {
-      data.addProduction(prod);
-    }
-
-    this.closeAllModals();
+    if (!this.save(() => this.editingProductionId
+      ? data.updateProduction(this.editingProductionId, prod)
+      : data.addProduction(prod), 'Traite enregistrée · ' + litres(prod.quantity))) return;
+    el('milkDay').value = prod.date;
+    el('milkAnimal').value = '';
+    this.closeModal('productionModal');
     this.refresh();
   }
 
   deleteProduction(prodId) {
-    if (confirm('Supprimer cette production?')) {
-      data.deleteProduction(prodId);
-      this.refresh();
-    }
+    const p = data.getProduction(prodId);
+    if (!p || !confirm(`Supprimer uniquement la traite de ${litres(Number(p.quantity))} du ${formatDate(p.date)} ${p.time || ''} ?`)) return;
+    if (this.save(() => data.deleteProduction(prodId), 'Traite supprimée')) this.refresh();
   }
 
   // ---------- Alimentation ----------
   renderFeeding() {
     const rations = data.getRations();
-    const supplements = data.supplements;
+    const supplements = data.dailySupplements();
+    const excluded = data.supplements.filter(s => !supplements.includes(s));
+    el('feedingNote').textContent = 'Estimations selon vos paramètres, à valider avec votre vétérinaire.' +
+      (excluded.length ? ' Exclus des rations et de la simulation : ' + excluded.map(s => s.name).join(', ') + '.' : '');
 
     // Quantités totales à préparer
     document.getElementById('feedingTotals').innerHTML = data.getRationTotals().map(t => `
@@ -1097,13 +1259,13 @@ class CaprinApp {
             ${rations.map(r => `
               <tr class="${r.weight ? '' : 'row-muted'}">
                 <td>
-                  <span class="table-link" data-action="animal-detail" data-id="${escapeHtml(r.animalId)}">
+                  <button class="table-link" data-action="animal-detail" data-id="${escapeHtml(r.animalId)}">
                     ${r.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(r.name)}
-                  </span>
+                  </button>
                 </td>
                 <td>${r.weight
-                  ? `<strong>${r.weight} kg</strong><br><small>${formatDate(r.weighedOn)}</small>`
-                  : '<span class="pedigree-empty">à peser</span>'}</td>
+                  ? `<strong>${escapeHtml(r.weight)} kg</strong><br><small>${formatDate(r.weighedOn)}</small>`
+                  : `<button class="text-btn" data-action="add-weight" data-id="${escapeHtml(r.animalId)}">Peser</button>`}</td>
                 ${r.doses.map(d => `<td>${d.dose === null ? '—' : this.formatQuantity(d.dose, d.unit)}</td>`).join('')}
               </tr>
             `).join('')}
@@ -1134,7 +1296,7 @@ class CaprinApp {
       return;
     }
 
-    results.innerHTML = data.supplements.map(s => {
+    results.innerHTML = data.dailySupplements().map(s => {
       const dose = data.computeDose(s, weight);
       return `
         <div class="simulation-chip">
@@ -1151,7 +1313,7 @@ class CaprinApp {
     if (unit === 'g' && value >= 1000) {
       return `${(Math.round((value / 1000) * 100) / 100).toLocaleString('fr-FR')} kg`;
     }
-    return `${(Math.round(value * 100) / 100).toLocaleString('fr-FR')} ${unit}`;
+    return `${(Math.round(value * 100) / 100).toLocaleString('fr-FR')} ${escapeHtml(unit)}`;
   }
 
   describeSupplement(s) {
@@ -1212,15 +1374,15 @@ class CaprinApp {
         <div class="supp-fields supp-proportional" ${mode === 'proportional' ? '' : 'hidden'}>
           <div class="form-group">
             <label>Quantité par kg de poids vif</label>
-            <input type="number" class="supp-perkg" step="0.01" min="0" value="${s.perKg ?? ''}">
-            <small class="hint">Votre tableur utilise 20 pour les granulés (200 g pour 10 kg) et 0,25 pour le Panacur.</small>
+            <input type="number" class="supp-perkg" step="0.01" min="0" value="${escapeHtml(s.perKg ?? '')}">
+
           </div>
         </div>
 
         <div class="supp-fields supp-fixed" ${mode === 'fixed' ? '' : 'hidden'}>
           <div class="form-group">
             <label>Quantité journalière</label>
-            <input type="number" class="supp-value" step="0.01" min="0" value="${s.value ?? ''}">
+            <input type="number" class="supp-value" step="0.01" min="0" value="${escapeHtml(s.value ?? '')}">
           </div>
         </div>
 
@@ -1232,6 +1394,8 @@ class CaprinApp {
           <button type="button" class="btn btn-secondary btn-small" data-action="add-threshold">+ Ajouter un palier</button>
         </div>
 
+        <label class="choice"><input type="checkbox" class="supp-exclude"
+          ${s.id === 'panacur' ? 'checked disabled' : s.excluded ? 'checked' : ''}> Exclure des rations quotidiennes</label>
         <div class="form-group">
           <label>Remarque (facultatif)</label>
           <input type="text" class="supp-note" value="${escapeHtml(s.note || '')}">
@@ -1244,9 +1408,9 @@ class CaprinApp {
     return `
       <div class="supp-threshold-row">
         <span>à partir de</span>
-        <input type="number" class="supp-min" step="0.1" min="0" value="${t.min ?? 0}">
+        <input type="number" class="supp-min" step="0.1" min="0" value="${escapeHtml(t.min ?? 0)}">
         <span>kg →</span>
-        <input type="number" class="supp-tvalue" step="0.01" min="0" value="${t.value ?? 0}">
+        <input type="number" class="supp-tvalue" step="0.01" min="0" value="${escapeHtml(t.value ?? 0)}">
         <button type="button" class="btn btn-danger btn-small" data-action="remove-threshold">×</button>
       </div>
     `;
@@ -1280,6 +1444,7 @@ class CaprinApp {
         name: card.querySelector('.supp-name').value.trim(),
         unit: card.querySelector('.supp-unit').value.trim() || 'g',
         mode,
+        excluded: card.querySelector('.supp-exclude').checked,
         note: card.querySelector('.supp-note').value.trim()
       };
 
@@ -1305,7 +1470,7 @@ class CaprinApp {
       return;
     }
 
-    data.setSupplements(supplements);
+    if (!this.save(() => data.setSupplements(supplements), 'Paramètres enregistrés')) return;
     this.closeModal('supplementsModal');
     this.renderFeeding();
   }
@@ -1313,73 +1478,58 @@ class CaprinApp {
   // ---------- Traite rapide ----------
   openQuickMilk() {
     this.setToday('quickMilkDate');
+    el('quickMilkTime').value = timeNow();
     this.renderQuickMilkList();
     this.openModal('quickMilkModal');
   }
 
-  renderQuickMilkList() {
-    const container = document.getElementById('quickMilkList');
-    const date = document.getElementById('quickMilkDate').value;
-    // On écarte les jeunes femelles, sauf si une traite a déjà été saisie pour elles
-    const females = data.getActiveAnimals()
-      .filter(a => a.gender === 'F')
-      .filter(a => calculateAge(a.birthDate) >= 1 || data.getProductionByAnimal(a.id).length)
-      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-
-    if (!females.length) {
-      container.innerHTML = '<p class="empty-message">Aucune femelle en âge de produire au troupeau</p>';
-      this.updateQuickMilkTotal();
-      return;
-    }
-
+  renderQuickMilkList(preserve = false) {
+    const container = el('quickMilkList');
+    const date = el('quickMilkDate').value;
+    const values = new Map();
+    if (preserve) container.querySelectorAll('input').forEach(i => values.set(i.dataset.animalId, i.value));
+    const females = data.getActiveAnimals().filter(a => a.gender === 'F')
+      .sort((a,b) => a.name.localeCompare(b.name));
     const existing = data.getProductionOn(date);
-
     container.innerHTML = females.map(animal => {
-      const saved = existing.find(p => p.animalId === animal.id);
-      const previous = data.getProductionByAnimal(animal.id).find(p => p.date !== date);
-
-      return `
-        <div class="quick-milk-row">
-          <div class="quick-milk-animal">
-            <strong>${escapeHtml(animal.name)}</strong>
-            <small>${previous ? `dernière traite : ${previous.quantity} L` : 'aucune traite enregistrée'}</small>
-          </div>
-          <div class="quick-milk-input">
-            <input type="number" step="0.1" min="0" placeholder="0" inputmode="decimal" aria-label="Lait en litres pour ${escapeHtml(animal.name)} (${escapeHtml(animal.id)})"
-                   data-animal-id="${escapeHtml(animal.id)}"
-                   value="${saved ? saved.quantity : ''}">
-            <span>L</span>
-          </div>
-        </div>
-      `;
-    }).join('');
-
+      const entries = existing.filter(p => p.animalId === animal.id);
+      return `<label class="quick-milk-row">
+        <span class="quick-milk-animal">
+          <strong>${escapeHtml(showName(animal))}</strong>
+          <small>${entries.length ? litres(milkTotal(entries)) + ' déjà saisis · ' +
+            entries.map(p => escapeHtml(p.time || 'heure inconnue')).join(', ') : 'Aucune traite ce jour'}</small>
+        </span>
+        <span class="quick-milk-input">
+          <input type="number" step="0.001" min="0.001" placeholder="—" inputmode="decimal"
+            aria-label="Litres pour ${escapeHtml(showName(animal))}" data-animal-id="${escapeHtml(animal.id)}"
+            value="${escapeHtml(values.get(animal.id) || '')}">
+          <span>L</span>
+        </span>
+      </label>`;
+    }).join('') || '<p class="empty-message">Aucune femelle présente.</p>';
     this.updateQuickMilkTotal();
   }
 
+  milkEntries() {
+    return [...el('quickMilkList').querySelectorAll('input')].filter(i => i.value !== '')
+      .map(i => ({ animalId: i.dataset.animalId, time: el('quickMilkTime').value, quantity: Number(i.value) }));
+  }
+
   updateQuickMilkTotal() {
-    const inputs = document.querySelectorAll('#quickMilkList input[data-animal-id]');
-    let total = 0;
-    inputs.forEach(input => { total += parseFloat(input.value) || 0; });
-    document.getElementById('quickMilkTotal').textContent = Math.round(total * 10) / 10;
+    const added = milkTotal(this.milkEntries());
+    const existing = milkTotal(data.getProductionOn(el('quickMilkDate').value));
+    el('quickMilkTotal').textContent = litres(added);
+    el('quickDayTotal').textContent = 'Total du jour après saisie · ' + litres(existing + added);
   }
 
   saveQuickMilk() {
-    const date = document.getElementById('quickMilkDate').value;
-    const entries = [...document.querySelectorAll('#quickMilkList input[data-animal-id]')]
-      .map(input => ({
-        animalId: input.dataset.animalId,
-        quantity: parseFloat(input.value) || 0
-      }))
-      .filter(entry => entry.quantity > 0);
-
-    if (!entries.length) {
-      alert('Saisissez au moins une quantité.');
-      return;
-    }
-
-    data.addProductionBatch(date, entries);
-    this.closeAllModals();
+    const date = el('quickMilkDate').value;
+    const entries = this.milkEntries();
+    if (!entries.length) return alert('Indiquez les litres de cette séance pour au moins une chèvre.');
+    if (!this.save(() => data.addProductionBatch(date, entries), 'Traite ajoutée · ' + litres(milkTotal(entries)))) return;
+    el('milkDay').value = date;
+    el('milkAnimal').value = '';
+    this.closeModal('quickMilkModal');
     this.refresh();
   }
 
@@ -1392,25 +1542,35 @@ class CaprinApp {
       return;
     }
 
-    const events = [...data.reproduction].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const q = normalized(el('reproSearch').value);
+    const events = data.reproduction.filter(r => !q || animalMatches(data.getAnimal(r.femaleId), q)
+      || animalMatches(data.getAnimal(r.maleId), q)).sort(byLatest);
+    if (!events.length) {
+      list.innerHTML = '<p class="empty-message">Aucun événement pour cette recherche.</p>';
+      return;
+    }
 
     list.innerHTML = events.map(event => {
       const female = data.getAnimal(event.femaleId);
       const male = event.maleId ? data.getAnimal(event.maleId) : null;
+      const state = event.type === 'accouplement' ? data.cycleState(event) : null;
+      const summary = { birth: 'Mise bas enregistrée', negative: 'Diagnostic négatif', previous: 'Saillie antérieure' }[state];
       const kids = (event.kidIds || []).map(id => data.getAnimal(id)).filter(Boolean);
 
       return `
         <div class="repro-item">
           <div class="repro-header">
-            <span class="repro-type">${escapeHtml(event.type.toUpperCase())}</span>
+            <span class="repro-type">${escapeHtml(REPRO_LABELS[event.type] || event.type)}</span>
             <span class="repro-date">${formatDate(event.date)}</span>
           </div>
           <div class="repro-details">
             <strong>Femelle:</strong> ${escapeHtml(female?.name || 'Inconnu')}
             ${male ? `<br><strong>Mâle:</strong> ${escapeHtml(male.name)}` : ''}
-            ${event.type === 'accouplement' ? `<br><small style="color: var(--gray);">Mise bas prévue le ${formatDate(toISODate(addDays(parseDate(event.date), GESTATION_DAYS)))}</small>` : ''}
+            ${event.type === 'accouplement' && isValidDate(event.date)
+              ? `<br><small>${summary || 'Mise bas estimée le ' + formatDate(toISODate(addDays(parseDate(event.date), GESTATION_DAYS)))}</small>` : ''}
+            ${event.type === 'diagnostic-gestation' ? `<br>Résultat : ${escapeHtml(DIAGNOSES[event.result] || 'Non renseigné')}` : ''}
             ${kids.length ? `<br><strong>Chevreaux:</strong> ${kids.map(k => `
-              <span class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(k.id)}">${k.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(k.name)}</span>
+              <button class="pedigree-link" data-action="animal-detail" data-id="${escapeHtml(k.id)}">${k.gender === 'F' ? '🐐' : '🐏'} ${escapeHtml(k.name)}</button>
             `).join(' ')}` : ''}
           </div>
           ${event.notes ? `<small style="color: var(--gray);">${escapeHtml(event.notes)}</small>` : ''}
@@ -1424,6 +1584,9 @@ class CaprinApp {
   }
 
   updateReproFields(type) {
+    el('diagnosisField').hidden = type !== 'diagnostic-gestation';
+    el('diagnosisResult').required = !el('diagnosisField').hidden;
+    el('cycleHint').textContent = '';
     const maleField = document.getElementById('maleField');
     const kidsSection = document.getElementById('kidsSection');
 
@@ -1442,28 +1605,22 @@ class CaprinApp {
       document.getElementById('kidsContainer').innerHTML = '';
       document.getElementById('maleHint').textContent = '';
     }
+    if (type === 'diagnostic-gestation') this.onRepoFemaleChange();
   }
 
   // Sur une mise bas, on retrouve le père via le dernier accouplement de la femelle
   onRepoFemaleChange() {
-    if (document.getElementById('reproType').value !== 'mise-bas') return;
-
-    const femaleId = document.getElementById('reproFemale').value;
-    const date = document.getElementById('reproDate').value;
-    const hint = document.getElementById('maleHint');
-    if (!femaleId) { hint.textContent = ''; return; }
-
-    const mating = data.getLastMating(femaleId, date);
-    if (mating && mating.maleId) {
-      document.getElementById('reproMale').value = mating.maleId;
-      const male = data.getAnimal(mating.maleId);
-      hint.textContent = male
-        ? `Proposé d'après l'accouplement du ${formatDate(mating.date)} avec ${male.name}`
-        : '';
-    } else {
-      hint.textContent = 'Aucun accouplement enregistré pour cette femelle';
-    }
-
+    const type = el('reproType').value;
+    if (type === 'accouplement') return;
+    const femaleId = el('reproFemale').value;
+    const date = el('reproDate').value;
+    const mating = data.matingFor({ type, femaleId, date });
+    el('cycleHint').textContent = !femaleId || !date ? '' : mating
+      ? 'Saillie associée du ' + formatDate(mating.date)
+      : 'Aucune saillie compatible. Cet événement restera indépendant.';
+    if (type !== 'mise-bas') return;
+    el('reproMale').value = mating?.maleId || '';
+    el('maleHint').textContent = mating?.maleId ? 'Père proposé selon la saillie. Vérifiez la filiation.' : '';
     this.refreshKidIds();
   }
 
@@ -1472,15 +1629,16 @@ class CaprinApp {
     const row = document.createElement('div');
     row.className = 'kid-row';
     row.innerHTML = `
-      <input type="text" class="kid-id" placeholder="ID">
-      <input type="text" class="kid-name" placeholder="Nom">
-      <select class="kid-gender">
+      <input type="text" class="kid-id" aria-label="Numéro du chevreau" placeholder="Numéro">
+      <input type="text" class="kid-name" aria-label="Nom du chevreau" placeholder="Nom">
+      <select class="kid-gender" aria-label="Sexe du chevreau">
         <option value="F">Femelle</option>
         <option value="M">Mâle</option>
       </select>
-      <input type="number" class="kid-weight" step="0.1" min="0" placeholder="kg">
-      <button type="button" class="btn btn-danger btn-small" data-action="remove-kid">×</button>
+      <input type="number" class="kid-weight" aria-label="Poids de naissance en kg" step="0.1" min="0.1" placeholder="kg">
+      <button type="button" class="btn btn-danger btn-small" aria-label="Retirer ce chevreau" data-action="remove-kid">×</button>
     `;
+    row.querySelector('.kid-id').oninput = event => { delete event.target.dataset.auto; };
     container.appendChild(row);
     this.refreshKidIds();
   }
@@ -1514,8 +1672,8 @@ class CaprinApp {
 
     this.editingReproId = eventId;
     this.resetForm('reproductionForm');
-    this.populateAnimalSelect('reproFemale', 'F');
-    this.populateAnimalSelect('reproMale', 'M');
+    this.populateAnimalSelect('reproFemale', 'F', { include: event.femaleId });
+    this.populateAnimalSelect('reproMale', 'M', { include: event.maleId });
     document.getElementById('reproModalTitle').textContent = 'Modifier un événement de reproduction';
 
     document.getElementById('reproType').value = event.type;
@@ -1524,6 +1682,9 @@ class CaprinApp {
     document.getElementById('reproMale').value = event.maleId || '';
     document.getElementById('reproDate').value = event.date || '';
     document.getElementById('reproNotes').value = event.notes || '';
+    el('diagnosisResult').value = event.result || '';
+    const mating = data.matingFor(event);
+    el('cycleHint').textContent = mating ? 'Saillie associée du ' + formatDate(mating.date) : '';
 
     this.openModal('reproductionModal');
   }
@@ -1540,28 +1701,53 @@ class CaprinApp {
       maleId: ['accouplement', 'mise-bas'].includes(type) ? maleId : null,
       date,
       notes: document.getElementById('reproNotes').value.trim(),
+      result: type === 'diagnostic-gestation' ? el('diagnosisResult').value : null,
       kidIds: []
     };
+    const previous = data.getReproductionEvent(this.editingReproId);
+    if (this.editingReproId && !previous) return alert('Événement introuvable.');
+    const unchanged = previous && previous.femaleId === femaleId && previous.date === date && previous.type === type;
+    const mating = data.matingFor(unchanged ? previous : event);
+    event.matingId = mating?.id || null;
+    const female = data.getAnimal(femaleId);
+    if (!female || female.birthDate > date || (female.exitDate && female.exitDate < date)) {
+      return alert('Vérifiez la date et la présence de la femelle.');
+    }
+    if (event.type === 'accouplement' && data.reproduction.some(r =>
+        r.id !== previous?.id && r.femaleId === femaleId && r.type === 'accouplement' && r.date === date)) {
+      return alert('Une saillie est déjà enregistrée à cette date. Vérifiez la fiche de la femelle.');
+    }
+    if (data.reproduction.some(r => r.id !== previous?.id && r.date === date && r.type === type && r.femaleId === femaleId)
+      && !confirm('Un événement de même type existe déjà ce jour pour cette femelle. Continuer ?')) return;
+    if (previous?.kidIds?.length && (!unchanged || (previous.maleId || null) !== event.maleId)) {
+      return alert('Cette naissance a déjà des fiches de chevreaux liées. Conservez la date et les parents pour éviter de rompre la filiation.');
+    }
+    if (previous?.type === 'accouplement' && data.linkedEvents(previous).length &&
+        (!unchanged || (previous.maleId || null) !== event.maleId)) {
+      return alert('Cette saillie est liée à un diagnostic ou à une naissance. Vérifiez d’abord les événements liés.');
+    }
 
     // En modification, on ne touche ni aux chevreaux ni à leurs fiches
     if (this.editingReproId) {
       const { kidIds, ...sansChevreaux } = event;
-      data.updateReproductionEvent(this.editingReproId, sansChevreaux);
+      if (!this.save(() => data.updateReproductionEvent(this.editingReproId, sansChevreaux), 'Événement modifié')) return;
       this.editingReproId = null;
       this.closeAllModals();
       this.refresh();
       return;
     }
 
+    let kids = [];
     if (type === 'mise-bas') {
       const rows = [...document.querySelectorAll('.kid-row')];
-      const kids = rows.map(row => ({
+      kids = rows.map(row => ({
         id: row.querySelector('.kid-id').value.trim(),
         name: row.querySelector('.kid-name').value.trim(),
         gender: row.querySelector('.kid-gender').value,
         weight: parseFloat(row.querySelector('.kid-weight').value) || null
       })).filter(kid => kid.name || kid.id);
 
+      if (kids.some(kid => !kid.id)) return alert('Chaque chevreau doit avoir un numéro.');
       const duplicate = kids.find(kid => data.animalIdExists(kid.id));
       if (duplicate) {
         alert(`L'identifiant "${duplicate.id}" est déjà utilisé. Modifiez-le avant d'enregistrer.`);
@@ -1577,6 +1763,8 @@ class CaprinApp {
         return;
       }
 
+    }
+    if (!this.save(() => {
       kids.forEach(kid => {
         data.addAnimal({
           id: kid.id,
@@ -1594,33 +1782,153 @@ class CaprinApp {
         }
         event.kidIds.push(kid.id);
       });
-    }
-
-    data.addReproductionEvent(event);
+      data.addReproductionEvent(event);
+    }, 'Événement enregistré')) return;
     this.closeAllModals();
     this.refresh();
   }
 
   deleteReproduction(eventId) {
-    if (confirm('Supprimer cet événement? Les fiches des chevreaux déjà créées sont conservées.')) {
-      data.deleteReproductionEvent(eventId);
+    const event = data.getReproductionEvent(eventId);
+    if (!event) return;
+    if (event.type === 'accouplement' && data.linkedEvents(event).length) return alert('Cette saillie a des événements liés.');
+    if (confirm('Supprimer cet événement ? Les fiches des chevreaux déjà créées sont conservées.')) {
+      if (!this.save(() => data.deleteReproductionEvent(eventId), 'Événement supprimé')) return;
       this.refresh();
     }
   }
 
+  // ---------- Sauvegarde privée, sans import automatique ----------
+  openBackups() {
+    el('checkBackup').value = '';
+    el('backupResult').textContent = '';
+    this.showBackupStatus();
+    this.openModal('backupModal');
+  }
+
+  resolveSync(local) {
+    if (!confirm(local ? 'Envoyer votre version à tous les appareils ?' : 'Reprendre la version en ligne sur cet appareil ?')) return;
+    try {
+      Sync.resolve(local);
+    } catch (error) {
+      alert('Impossible de conserver une copie des versions. ' + error.message);
+    }
+  }
+
+  compareConflict() {
+    el('conflict').hidden = !Sync.conflict;
+    if (!Sync.conflict) return;
+    const { key, edit, remote } = Sync.conflict;
+    const manual = key === 'animals' && (!edit.from || !remote || recordKey(remote) !== edit.id);
+    el('manualConflict').hidden = !manual;
+    el('keepRemote').hidden = manual;
+    el('keepLocal').hidden = manual || !edit.to || !remote || recordKey(remote) !== edit.id;
+    const labels = {
+      name: 'Nom', number: 'Numéro', date: 'Date', time: 'Heure', birthDate: 'Naissance',
+      weight: 'Poids', quantity: 'Litres', description: 'Soin', cost: 'Coût', notes: 'Notes',
+      status: 'Statut', gender: 'Sexe', quality: 'Qualité', animalId: 'Caprin', breed: 'Race'
+    };
+    const fields = new Set([...Object.keys(edit.to || {}), ...Object.keys(remote || {})]);
+    const box = el('comparison');
+    box.replaceChildren();
+    for (const [title, entry] of [['Sur cet appareil', edit.to], ['En ligne', remote]]) {
+      const panel = document.createElement('div');
+      const heading = document.createElement('strong');
+      heading.textContent = title;
+      panel.append(heading);
+      if (!entry) panel.append(' · Supprimé');
+      else if (key === 'photos') {
+        if (/^data:image\/(jpeg|png|webp);base64,/.test(entry.dataUrl)) {
+          const image = new Image(90);
+          image.alt = title;
+          image.src = entry.dataUrl;
+          panel.append(image);
+        }
+      } else {
+        for (const field of fields) {
+          if (!['name','animalId','date','time','description','number'].includes(field) && sameValue(edit.to?.[field], remote?.[field])) continue;
+          const line = document.createElement('p');
+          const value = entry[field];
+          line.textContent = (labels[field] || field) + ' · ' + (value == null ? '—' :
+            typeof value === 'object' ? JSON.stringify(value) : value);
+          panel.append(line);
+        }
+      }
+      box.append(panel);
+    }
+  }
+
+  showBackupStatus() {
+    el('syncDetail').textContent = Sync.detail;
+    this.compareConflict();
+    el('retrySync').hidden = !Sync.db || !Sync.errors.size;
+    el('backupCounts').textContent = [
+      countLabel(data.animals.length, 'fiche'), countLabel(data.weights.length, 'pesée'),
+      countLabel(data.health.length, 'soin'), countLabel(data.production.length, 'traite'),
+      countLabel(data.reproduction.length, 'événement de reproduction', 'événements de reproduction'),
+      countLabel(data.photos.length, 'photo'), countLabel(data.dismissed.length, 'rappel ignoré', 'rappels ignorés')
+    ].join(' · ');
+    const warnings = [];
+    const size = Sync.queue().length;
+    if (size) warnings.push(countLabel(size, 'envoi en attente', 'envois en attente') + '.');
+    if (data.unreadable.size) warnings.push('Copie de secours uniquement. Certaines données sont illisibles.');
+    if (Sync.status !== 'synced') warnings.push('Cette copie locale peut différer des autres appareils.');
+    const extra = Object.keys(COLLECTIONS).filter(k => localStorage.getItem(FIRST_COPY + k));
+    el('acknowledgeCopy').hidden = !extra.length || !!localStorage.getItem('caprin.copyNoted');
+    if (extra.length) warnings.push('Anciennes valeurs locales différentes du serveur conservées dans la section « localBeforeSync » du fichier.');
+    el('backupWarning').textContent = warnings.join(' ');
+  }
+
+  downloadBackup() {
+    const copy = data.exportData();
+    copy.syncStatus = Sync.status;
+    copy.pending = Sync.queue();
+    copy.resolutions = JSON.parse(localStorage.getItem('caprin.resolutions') || '[]');
+    if (Sync.conflict) copy.conflict = { ...Sync.conflict };
+    copy.localBeforeSync = {};
+    for (const key of Object.keys(COLLECTIONS)) {
+      const raw = localStorage.getItem(FIRST_COPY + key);
+      if (raw) copy.localBeforeSync[key] = JSON.parse(raw);
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.download = `CaprinTrack-${toISODate(today())}-${timeNow().replace(':', 'h')}.json`;
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  async checkBackup() {
+    const file = el('checkBackup').files[0];
+    if (!file) return;
+    try {
+      if (file.size > 32 * 1024 * 1024) throw new Error('Fichier trop volumineux.');
+      const copy = JSON.parse(await file.text());
+      verifyBackup(copy);
+      const exported = new Date(copy.exportedAt).toLocaleString('fr-FR');
+      const differences = Object.keys(COLLECTIONS).filter(k => !sameValue(copy[k], data[COLLECTIONS[k]])).length;
+      el('backupResult').textContent = `Structure et références vérifiées · ${exported} · ${countLabel(copy.animals.length, 'fiche')} · ${countLabel(copy.photos.length, 'photo')}. ` +
+        (differences ? countLabel(differences, 'catégorie différente', 'catégories différentes') + ' sur 8.' : 'Les 8 catégories correspondent à cet appareil.');
+    } catch (error) {
+      el('backupResult').textContent = 'Vérification impossible. ' +
+        (error instanceof SyntaxError ? 'Fichier JSON illisible.' : error.message);
+    }
+  }
+
   // ---------- Utilitaires ----------
-  populateAnimalSelect(selectId, gender = null, { placeholder = 'Sélectionner un caprin', exclude = null } = {}) {
+  populateAnimalSelect(selectId, gender = null, { placeholder = 'Sélectionner un caprin', exclude = null, include = null, all = false } = {}) {
     const select = document.getElementById(selectId);
     select.innerHTML = `<option value="">${placeholder}</option>`;
 
-    data.getActiveAnimals()
-      .filter(a => !gender || a.gender === gender)
+    data.animals
+      .filter(a => all || !a.exitDate || a.id === include || ['animalMother', 'animalFather', 'reproMale'].includes(selectId))
+      .filter(a => !gender || a.gender === gender || a.id === include)
       .filter(a => a.id !== exclude)
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
       .forEach(animal => {
         const option = document.createElement('option');
         option.value = animal.id;
-        option.textContent = `${animal.name} (${animal.id})`;
+        option.textContent = showName(animal) + (animal.exitDate ? ' (sorti)' : '');
         select.appendChild(option);
       });
   }
@@ -1636,6 +1944,20 @@ class CaprinApp {
   openModal(modalId) {
     const dialog = document.getElementById(modalId);
     if (!dialog.open) {
+      delete dialog.dataset.dirty;
+      const watch = {
+        animalModal: () => data.getAnimal(this.editingAnimalId),
+        healthModal: () => data.getHealthEvent(this.editingHealthId),
+        productionModal: () => data.getProduction(this.editingProductionId),
+        reproductionModal: () => data.getReproductionEvent(this.editingReproId),
+        exitModal: () => data.getAnimal(this.exitingAnimalId),
+        weightModal: () => data.getWeight(this.editingWeightId),
+        supplementsModal: () => data.supplements
+      }[modalId];
+      if (watch) this.drafts.set(dialog, { read: watch, initial: structuredClone(watch()) });
+      dialog.querySelectorAll('input[type=date]').forEach(field => {
+        if (field.id !== 'nextCare') field.max = toISODate(today());
+      });
       dialog.showModal();
       dialog.querySelector('.modal-content').scrollTop = 0;
     }
@@ -1664,7 +1986,8 @@ function formatAge(birthDate) {
 
 // Fermeture depuis les boutons "Annuler" du HTML
 function closeModal(modalId) {
-  document.getElementById(modalId).close();
+  const dialog = el(modalId);
+  if (!dialog.dataset.dirty || confirm('Quitter sans enregistrer les modifications ?')) dialog.close();
 }
 
 // Initialize app
@@ -1678,9 +2001,3 @@ if (navigator.storage && navigator.storage.persist) {
     .then(dejaPersistant => dejaPersistant || navigator.storage.persist())
     .catch(() => { /* non supporté: le cookie prend le relais */ });
 }
-
-// Écran d'accès, troupeau du tableur au premier lancement, puis synchronisation
-Lock.guard();
-Seed.autoApply();
-Sync.init();
-app.refresh();

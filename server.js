@@ -80,8 +80,14 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json'
 };
 
+const PUBLIC = new Set([
+  '/index.html', '/styles.css', '/app.js', '/data.js', '/charts.js', '/lock.js',
+  '/sync.js', '/manifest.webmanifest', '/favicon.png', '/icon-192.png', '/icon-512.png'
+]);
+
 const server = http.createServer((req, res) => {
-  const requested = decodeURIComponent(req.url.split('?')[0]);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  const requested = req.url.split('?')[0];
 
   // Configuration Firebase injectée depuis l'environnement, jamais versionnée.
   // Absente, l'application fonctionne en stockage local seul.
@@ -103,28 +109,11 @@ const server = http.createServer((req, res) => {
     );
     return;
   }
-  const file = path.join(ROOT, requested === '/' ? 'index.html' : requested);
-
-  // Empêche de sortir du dossier servi
-  if (!path.resolve(file).startsWith(path.resolve(ROOT))) {
-    res.writeHead(403).end('Forbidden');
-    return;
-  }
-
+  const asset = requested === '/' ? '/index.html' : requested;
+  if (!PUBLIC.has(asset)) return res.writeHead(404).end('Not found');
+  const file = path.join(ROOT, asset);
   fs.readFile(file, (err, content) => {
-    if (err) {
-      // Toute route inconnue retombe sur l'application
-      fs.readFile(path.join(ROOT, 'index.html'), (fallbackErr, html) => {
-        if (fallbackErr) {
-          res.writeHead(404).end('Not found');
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': TYPES['.html'] });
-        res.end(html);
-      });
-      return;
-    }
-
+    if (err) return res.writeHead(404).end('Not found');
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Cache-Control': 'no-cache'

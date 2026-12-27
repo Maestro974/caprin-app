@@ -7,3 +7,7 @@ firebase-config.local.json
 dist/
 build/
 .netlify/
+
+# Données privées antérieures et sauvegardes locales
+seed.js
+CaprinTrack-*.json
