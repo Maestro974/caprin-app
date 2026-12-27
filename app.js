@@ -195,15 +195,34 @@ class CaprinApp {
       this.updateReminderBadge();
     });
 
-    // Fermeture des modales
-    document.querySelectorAll('.close').forEach(btn => {
-      btn.addEventListener('click', (e) => e.target.closest('.modal').classList.remove('active'));
+    const menu = document.getElementById('menuToggle');
+    menu.onclick = () => menu.setAttribute('aria-expanded', menu.getAttribute('aria-expanded') !== 'true');
+    menu.closest('nav').addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        menu.setAttribute('aria-expanded', 'false');
+        menu.focus();
+      }
     });
-    window.addEventListener('click', (e) => {
-      if (e.target.classList.contains('modal')) e.target.classList.remove('active');
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.closeAllModals();
+    document.getElementById('startMilk').onclick = () => this.openQuickMilk();
+    document.getElementById('startCare').onclick = () => this.openHealthModal();
+    document.getElementById('findAnimal').onclick = () => {
+      this.switchPage('animals');
+      document.getElementById('searchAnimals').select();
+    };
+    document.getElementById('resetSearch').onclick = () => {
+      const field = document.getElementById('searchAnimals');
+      field.value = this.animalSearch = '';
+      document.getElementById('animalFilter').value = this.animalFilter = 'actifs';
+      this.renderAnimals();
+      field.focus();
+    };
+    document.querySelectorAll('dialog.modal').forEach(dialog => {
+      const title = dialog.querySelector('h2');
+      if (title) {
+        title.id ||= dialog.id + 'Title';
+        dialog.setAttribute('aria-labelledby', title.id);
+      } else dialog.setAttribute('aria-label', 'Fiche du caprin');
+      dialog.querySelector('.close').onclick = () => dialog.close();
     });
   }
 
@@ -256,12 +275,18 @@ class CaprinApp {
   // ---------- Pages ----------
   switchPage(page) {
     this.currentPage = page;
+    document.getElementById('menuToggle').setAttribute('aria-expanded', 'false');
 
     document.querySelectorAll('.nav-btn').forEach(btn => {
+      if (btn.dataset.page === page) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
       btn.classList.toggle('active', btn.dataset.page === page);
     });
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.getElementById(page).classList.add('active');
+    const heading = document.querySelector('.page.active h1');
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
 
     switch (page) {
@@ -292,12 +317,13 @@ class CaprinApp {
   // ---------- Dashboard ----------
   renderDashboard() {
     const stats = data.getStats();
+    document.getElementById('todayLabel').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
     document.getElementById('totalAnimals').textContent = stats.totalAnimals;
     document.getElementById('femaleCount').textContent = stats.femaleCount;
     document.getElementById('maleCount').textContent = stats.maleCount;
-    document.getElementById('totalProduction').textContent = stats.totalProduction + 'L';
-    document.getElementById('averageAge').textContent = stats.averageAge + ' ans';
+    document.getElementById('totalProduction').textContent = stats.totalProduction.replace('.', ',') + ' L';
+    document.getElementById('averageAge').textContent = stats.averageAge.toLocaleString('fr-FR') + (stats.averageAge < 2 ? ' an' : ' ans');
     document.getElementById('healthyCount').textContent = stats.healthyCount;
 
     const alert = document.getElementById('reminderAlert');
@@ -424,14 +450,17 @@ class CaprinApp {
       : this.animalFilter === 'sortis' ? data.getExitedAnimals()
       : data.animals;
 
-    const search = this.animalSearch.trim().toLowerCase();
+    const normalize = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const search = normalize(this.animalSearch.trim());
     if (search) {
       animals = animals.filter(a =>
-        (a.name || '').toLowerCase().includes(search) ||
-        (a.id || '').toLowerCase().includes(search)
+        normalize(a.name).includes(search) ||
+        normalize(a.id).includes(search)
       );
     }
 
+    document.getElementById('matches').textContent = animals.length + (animals.length > 1 ? ' caprins' : ' caprin');
+    document.getElementById('resetSearch').hidden = !search && this.animalFilter === 'actifs';
     if (!animals.length) {
       list.innerHTML = search
         ? '<p class="empty-message">Aucun caprin ne correspond à cette recherche</p>'
@@ -457,12 +486,12 @@ class CaprinApp {
       return `
         <div class="animal-card ${animal.exitDate ? 'exited' : ''}" data-action="animal-detail" data-id="${id}">
           <div class="animal-header">
-            <span class="animal-name">
+            <button class="animal-name" data-action="animal-detail" data-id="${id}">
               ${photo
                 ? `<img class="animal-thumb" src="${photo}" alt="">`
                 : `<span class="animal-thumb animal-thumb-empty">${animal.gender === 'F' ? '🐐' : '🐏'}</span>`}
               ${escapeHtml(animal.name)}
-            </span>
+            </button>
             <span class="animal-gender">${animal.gender === 'F' ? '🐐' : '🐏'}</span>
           </div>
           ${animal.exitDate ? `<div class="exit-badge">📤 ${escapeHtml(EXIT_LABELS[animal.exitReason] || animal.exitReason)} le ${formatDate(animal.exitDate)}</div>` : ''}
@@ -1316,7 +1345,7 @@ class CaprinApp {
             <small>${previous ? `dernière traite : ${previous.quantity} L` : 'aucune traite enregistrée'}</small>
           </div>
           <div class="quick-milk-input">
-            <input type="number" step="0.1" min="0" placeholder="0"
+            <input type="number" step="0.1" min="0" placeholder="0" inputmode="decimal" aria-label="Lait en litres pour ${escapeHtml(animal.name)} (${escapeHtml(animal.id)})"
                    data-animal-id="${escapeHtml(animal.id)}"
                    value="${saved ? saved.quantity : ''}">
             <span>L</span>
@@ -1605,15 +1634,19 @@ class CaprinApp {
   }
 
   openModal(modalId) {
-    document.getElementById(modalId).classList.add('active');
+    const dialog = document.getElementById(modalId);
+    if (!dialog.open) {
+      dialog.showModal();
+      dialog.querySelector('.modal-content').scrollTop = 0;
+    }
   }
 
   closeModal(modalId) {
-    document.getElementById(modalId).classList.remove('active');
+    document.getElementById(modalId).close();
   }
 
   closeAllModals() {
-    document.querySelectorAll('.modal').forEach(modal => modal.classList.remove('active'));
+    document.querySelectorAll('dialog.modal[open]').forEach(modal => modal.close());
   }
 }
 
@@ -1631,7 +1664,7 @@ function formatAge(birthDate) {
 
 // Fermeture depuis les boutons "Annuler" du HTML
 function closeModal(modalId) {
-  document.getElementById(modalId).classList.remove('active');
+  document.getElementById(modalId).close();
 }
 
 // Initialize app

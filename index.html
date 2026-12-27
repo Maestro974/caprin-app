@@ -4,23 +4,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CaprinTrack - Gestion d'élevage de caprins</title>
-  <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#8b5cf6">
+  <link rel="icon" type="image/png" href="favicon.png?v=2">
+  <link rel="apple-touch-icon" href="icon-192.png?v=2">
+  <link rel="manifest" href="manifest.webmanifest?v=2">
+  <meta name="theme-color" content="#14604e">
   <!-- Installée sur l'écran d'accueil, l'application conserve mieux ses
        données: les navigateurs mobiles purgent moins volontiers le
        stockage d'une application installée que celui d'un site visité -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="CaprinTrack">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
   <!-- Écran d'accès, affiché tant que le mot de passe n'est pas saisi -->
   <div id="lockScreen" class="lock-screen" hidden>
     <form class="lock-box" id="lockForm">
-      <img class="lock-logo" src="logo.jpg" alt="CaprinTrack — La Réunion">
+      <img class="lock-logo" src="icon-512.png?v=2" alt="">
       <h1>CaprinTrack</h1>
       <p>Saisissez le mot de passe pour accéder à l'élevage.</p>
       <input type="password" id="lockPassword" placeholder="Mot de passe" autocomplete="current-password" required>
@@ -34,18 +34,19 @@
     <nav class="navbar">
       <div class="nav-container">
         <div class="nav-logo">
-          <img class="logo-icon" src="logo-icon.jpg" alt="">
+          <img class="logo-icon" src="icon-192.png?v=2" alt="">
           <span>CaprinTrack</span>
-          <span id="syncStatus" class="sync-status"></span>
+          <button id="syncStatus" class="sync-status" aria-label="État de la synchronisation"></button>
         </div>
-        <ul class="nav-menu">
-          <li><button class="nav-btn active" data-page="dashboard">📊 Dashboard</button></li>
-          <li><button class="nav-btn" data-page="reminders">📅 Rappels <span id="navReminderBadge" class="nav-badge" hidden>0</span></button></li>
-          <li><button class="nav-btn" data-page="animals">🐐 Mes Caprins</button></li>
-          <li><button class="nav-btn" data-page="health">🏥 Santé</button></li>
-          <li><button class="nav-btn" data-page="feeding">🌾 Alimentation</button></li>
-          <li><button class="nav-btn" data-page="production">🥛 Production</button></li>
-          <li><button class="nav-btn" data-page="reproduction">👶 Reproduction</button></li>
+        <button id="menuToggle" aria-expanded="false" aria-controls="sections">☰ Menu</button>
+        <ul class="nav-menu" id="sections">
+          <li><button class="nav-btn active" aria-current="page" data-page="dashboard">Accueil</button></li>
+          <li><button class="nav-btn" data-page="reminders">Rappels <span id="navReminderBadge" class="nav-badge" hidden>0</span></button></li>
+          <li><button class="nav-btn" data-page="animals">Troupeau</button></li>
+          <li><button class="nav-btn" data-page="health">Santé</button></li>
+          <li><button class="nav-btn" data-page="feeding">Alimentation</button></li>
+          <li><button class="nav-btn" data-page="production">Production</button></li>
+          <li><button class="nav-btn" data-page="reproduction">Reproduction</button></li>
         </ul>
       </div>
     </nav>
@@ -55,52 +56,62 @@
       <!-- Dashboard Page -->
       <section id="dashboard" class="page active">
         <div class="page-header">
-          <h1>📊 Dashboard</h1>
-          <p>Résumé de votre élevage</p>
+          <div><p id="todayLabel"></p><h1>Mon élevage</h1></div>
+          <svg aria-hidden="true" viewBox="0 0 480 150" fill="none">
+            <circle cx="337" cy="63" r="42" fill="#ffbf60"/>
+            <path d="M0 150L157 60 190 77 259 22 397 114 480 67V150" fill="#98beb1"/>
+            <path d="M98 150L259 22 225 79 246 69 189 150" fill="#69988b"/>
+            <path d="M0 150Q100 56 255 103T480 72V150" fill="#80ae72"/>
+            <path d="M121 150Q254 124 355 86T480 52V150" fill="#337a60"/>
+            <path d="M200 150Q386 74 480 115V150" fill="#174e41"/>
+            <path d="M369 91V73L392 57 415 73V91Z" fill="#ffefd0"/>
+            <path d="M363 74L392 53 421 74Z" fill="#bf582d"/>
+            <path d="M387 91V79H397V91" fill="#664130"/>
+            <path d="M116 36q8 -3 13 4 4 -8 12 -8M147 20q6 -2 10 3 3 -6 9 -6" stroke="#28594c" stroke-width="2.5"/>
+          </svg>
         </div>
 
+        <div class="shortcuts" role="group" aria-label="Actions rapides">
+          <button class="btn btn-primary" id="findAnimal">Trouver un caprin</button>
+          <button class="btn btn-secondary" id="startMilk">Saisir la traite</button>
+          <button class="btn btn-secondary" id="startCare">Ajouter un soin</button>
+        </div>
         <div id="reminderAlert"></div>
 
         <div class="dashboard-grid">
           <div class="stat-card">
             <div class="stat-value" id="totalAnimals">0</div>
-            <div class="stat-label">Caprins Total</div>
-            <div class="stat-icon">🐐</div>
+            <div class="stat-label">Présents</div>
           </div>
 
           <div class="stat-card">
             <div class="stat-value" id="femaleCount">0</div>
             <div class="stat-label">Femelles</div>
-            <div class="stat-icon">🐐</div>
           </div>
 
           <div class="stat-card">
             <div class="stat-value" id="maleCount">0</div>
             <div class="stat-label">Mâles</div>
-            <div class="stat-icon">🐏</div>
           </div>
 
           <div class="stat-card">
             <div class="stat-value" id="totalProduction">0L</div>
-            <div class="stat-label">Lait/Jour</div>
-            <div class="stat-icon">🥛</div>
+            <div class="stat-label">Lait du jour</div>
           </div>
 
           <div class="stat-card">
             <div class="stat-value" id="averageAge">0ans</div>
             <div class="stat-label">Âge moyen</div>
-            <div class="stat-icon">📅</div>
           </div>
 
           <div class="stat-card">
             <div class="stat-value" id="healthyCount">0</div>
-            <div class="stat-label">En bonne santé</div>
-            <div class="stat-icon">✅</div>
+            <div class="stat-label">Sans traitement ni visite vétérinaire (30 j)</div>
           </div>
         </div>
 
         <div class="dashboard-section" style="margin-bottom: 30px;">
-          <h2>💊 Dernières purges</h2>
+          <h2>Dernières purges</h2>
           <div id="dashboardPurges"></div>
         </div>
 
@@ -116,7 +127,7 @@
       <section id="reminders" class="page">
         <div class="page-header">
           <div>
-            <h1>📅 Rappels</h1>
+            <h1>Rappels</h1>
             <p>Échéances calculées à partir des accouplements et des vaccinations</p>
           </div>
           <button class="btn btn-secondary" id="restoreRemindersBtn">Réafficher les rappels ignorés</button>
@@ -139,16 +150,16 @@
       <!-- Animals Page -->
       <section id="animals" class="page">
         <div class="page-header">
-          <h1>🐐 Mes Caprins</h1>
+          <h1>Troupeau</h1>
           <button class="btn btn-primary" id="addAnimalBtn">+ Ajouter un caprin</button>
         </div>
 
         <div class="toolbar">
           <div class="search-box">
-            <input type="text" id="searchAnimals" placeholder="Rechercher par nom ou ID...">
+            <input type="search" aria-label="Nom ou numéro du caprin" id="searchAnimals" placeholder="Rechercher par nom ou ID...">
           </div>
           <div class="filter-box">
-            <select id="animalFilter">
+            <select aria-label="Présence au troupeau" id="animalFilter">
               <option value="actifs">Présents au troupeau</option>
               <option value="sortis">Sortis du troupeau</option>
               <option value="tous">Tous</option>
@@ -156,6 +167,9 @@
           </div>
         </div>
 
+        <div class="results"><span id="matches" role="status"></span>
+          <button id="resetSearch" hidden>Réinitialiser</button>
+        </div>
         <div id="animalsList" class="animals-grid">
           <p class="empty-message">Aucun caprin enregistré. Commencez par en ajouter un!</p>
         </div>
@@ -164,7 +178,7 @@
       <!-- Health Page -->
       <section id="health" class="page">
         <div class="page-header">
-          <h1>🏥 Santé</h1>
+          <h1>Santé</h1>
           <button class="btn btn-primary" id="addHealthBtn">+ Ajouter un événement santé</button>
         </div>
 
@@ -188,7 +202,7 @@
       <section id="feeding" class="page">
         <div class="page-header">
           <div>
-            <h1>🌾 Alimentation</h1>
+            <h1>Alimentation</h1>
             <p>Rations journalières calculées d'après la dernière pesée de chaque animal</p>
           </div>
           <button class="btn btn-secondary" id="editSupplementsBtn">⚙️ Modifier les calculs</button>
@@ -222,7 +236,7 @@
       <!-- Production Page -->
       <section id="production" class="page">
         <div class="page-header">
-          <h1>🥛 Production de Lait</h1>
+          <h1>Production de lait</h1>
           <div class="header-actions">
             <button class="btn btn-primary" id="quickMilkBtn">⚡ Traite du jour</button>
             <button class="btn btn-secondary" id="addProductionBtn">+ Saisie individuelle</button>
@@ -259,7 +273,7 @@
       <!-- Reproduction Page -->
       <section id="reproduction" class="page">
         <div class="page-header">
-          <h1>👶 Reproduction</h1>
+          <h1>Reproduction</h1>
           <button class="btn btn-primary" id="addReproductionBtn">+ Ajouter un événement</button>
         </div>
 
@@ -270,22 +284,22 @@
     </main>
 
     <!-- Modals -->
-    <div id="animalModal" class="modal">
+    <dialog id="animalModal" class="modal">
       <div class="modal-content">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <h2 id="animalModalTitle">Ajouter un caprin</h2>
         <form id="animalForm">
           <div class="form-group">
-            <label>ID/Numéro du caprin *</label>
+            <label for="animalId">ID/Numéro du caprin *</label>
             <input type="text" id="animalId" required>
           </div>
           <div class="form-group">
-            <label>Nom *</label>
+            <label for="animalName">Nom *</label>
             <input type="text" id="animalName" required>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Sexe *</label>
+              <label for="animalGender">Sexe *</label>
               <select id="animalGender" required>
                 <option value="">Sélectionner</option>
                 <option value="F">Femelle</option>
@@ -293,32 +307,32 @@
               </select>
             </div>
             <div class="form-group">
-              <label>Race</label>
+              <label for="animalBreed">Race</label>
               <input type="text" id="animalBreed" placeholder="Ex: Alpine, Saanen...">
             </div>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Date de naissance *</label>
+              <label for="animalBirth">Date de naissance *</label>
               <input type="date" id="animalBirth" required>
             </div>
             <div class="form-group">
-              <label>Poids (kg)</label>
+              <label for="animalWeight">Poids (kg)</label>
               <input type="number" id="animalWeight" step="0.1" min="0">
             </div>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Mère</label>
+              <label for="animalMother">Mère</label>
               <select id="animalMother"></select>
             </div>
             <div class="form-group">
-              <label>Père</label>
+              <label for="animalFather">Père</label>
               <select id="animalFather"></select>
             </div>
           </div>
           <div class="form-group">
-            <label>Statut</label>
+            <label for="animalStatus">Statut</label>
             <select id="animalStatus">
               <option value="actif">Actif</option>
               <option value="reproducteur">Reproducteur</option>
@@ -326,7 +340,7 @@
             </select>
           </div>
           <div class="form-group">
-            <label>Notes</label>
+            <label for="animalNotes">Notes</label>
             <textarea id="animalNotes" rows="3"></textarea>
           </div>
           <div class="form-actions">
@@ -335,19 +349,19 @@
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
 
-    <div id="healthModal" class="modal">
+    <dialog id="healthModal" class="modal">
       <div class="modal-content">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <h2 id="healthModalTitle">Ajouter un événement de santé</h2>
         <form id="healthForm">
           <div class="form-group">
-            <label>Caprin *</label>
+            <label for="healthAnimal">Caprin *</label>
             <select id="healthAnimal" required></select>
           </div>
           <div class="form-group">
-            <label>Type d'événement *</label>
+            <label for="healthType">Type d'événement *</label>
             <select id="healthType" required>
               <option value="">Sélectionner</option>
               <option value="purge">Purge / Vermifuge</option>
@@ -358,21 +372,21 @@
             </select>
           </div>
           <div class="form-group">
-            <label>Description *</label>
+            <label for="healthDescription">Description *</label>
             <input type="text" id="healthDescription" required placeholder="Ex: Vaccination contre la clavelée">
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Date *</label>
+              <label for="healthDate">Date *</label>
               <input type="date" id="healthDate" required>
             </div>
             <div class="form-group">
-              <label>Coût (€)</label>
+              <label for="healthCost">Coût (€)</label>
               <input type="number" id="healthCost" step="0.01" min="0">
             </div>
           </div>
           <div class="form-group">
-            <label>Notes</label>
+            <label for="healthNotes">Notes</label>
             <textarea id="healthNotes" rows="3"></textarea>
           </div>
           <div class="form-actions">
@@ -381,29 +395,29 @@
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
 
-    <div id="productionModal" class="modal">
+    <dialog id="productionModal" class="modal">
       <div class="modal-content">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <h2 id="productionModalTitle">Ajouter une production de lait</h2>
         <form id="productionForm">
           <div class="form-group">
-            <label>Caprin *</label>
+            <label for="productionAnimal">Caprin *</label>
             <select id="productionAnimal" required></select>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Date *</label>
+              <label for="productionDate">Date *</label>
               <input type="date" id="productionDate" required>
             </div>
             <div class="form-group">
-              <label>Quantité (litres) *</label>
+              <label for="productionQuantity">Quantité (litres) *</label>
               <input type="number" id="productionQuantity" step="0.1" min="0" required>
             </div>
           </div>
           <div class="form-group">
-            <label>Qualité (couleur, goût)</label>
+            <label for="productionQuality">Qualité (couleur, goût)</label>
             <textarea id="productionQuality" rows="2" placeholder="Observations sur la qualité..."></textarea>
           </div>
           <div class="form-actions">
@@ -412,16 +426,16 @@
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
 
     <!-- Traite rapide du troupeau -->
-    <div id="quickMilkModal" class="modal">
+    <dialog id="quickMilkModal" class="modal">
       <div class="modal-content modal-wide">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <h2>⚡ Traite du troupeau</h2>
         <form id="quickMilkForm">
           <div class="form-group">
-            <label>Date de la traite *</label>
+            <label for="quickMilkDate">Date de la traite *</label>
             <input type="date" id="quickMilkDate" required>
           </div>
           <p class="hint">Saisissez les litres pour chaque chèvre. Les champs laissés vides sont ignorés.</p>
@@ -435,15 +449,15 @@
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
 
-    <div id="reproductionModal" class="modal">
+    <dialog id="reproductionModal" class="modal">
       <div class="modal-content">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <h2 id="reproModalTitle">Ajouter un événement de reproduction</h2>
         <form id="reproductionForm">
           <div class="form-group">
-            <label>Type d'événement *</label>
+            <label for="reproType">Type d'événement *</label>
             <select id="reproType" required>
               <option value="">Sélectionner</option>
               <option value="accouplement">Accouplement</option>
@@ -452,16 +466,16 @@
             </select>
           </div>
           <div class="form-group">
-            <label>Femelle *</label>
+            <label for="reproFemale">Femelle *</label>
             <select id="reproFemale" required></select>
           </div>
           <div class="form-group" id="maleField" style="display:none;">
-            <label>Mâle</label>
+            <label for="reproMale">Mâle</label>
             <select id="reproMale"></select>
             <small class="hint" id="maleHint"></small>
           </div>
           <div class="form-group">
-            <label>Date *</label>
+            <label for="reproDate">Date *</label>
             <input type="date" id="reproDate" required>
           </div>
 
@@ -475,7 +489,7 @@
           </div>
 
           <div class="form-group">
-            <label>Notes</label>
+            <label for="reproNotes">Notes</label>
             <textarea id="reproNotes" rows="3"></textarea>
           </div>
           <div class="form-actions">
@@ -484,22 +498,22 @@
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
 
     <!-- Ajout d'une pesée -->
-    <div id="weightModal" class="modal">
+    <dialog id="weightModal" class="modal">
       <div class="modal-content">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <h2 id="weightModalTitle">⚖️ Nouvelle pesée</h2>
         <form id="weightForm">
           <p class="modal-subject" id="weightAnimalName"></p>
           <div class="form-row">
             <div class="form-group">
-              <label>Date *</label>
+              <label for="weightDate">Date *</label>
               <input type="date" id="weightDate" required>
             </div>
             <div class="form-group">
-              <label>Poids (kg) *</label>
+              <label for="weightValue">Poids (kg) *</label>
               <input type="number" id="weightValue" step="0.1" min="0" required>
             </div>
           </div>
@@ -509,23 +523,23 @@
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
 
     <!-- Sortie du troupeau -->
-    <div id="exitModal" class="modal">
+    <dialog id="exitModal" class="modal">
       <div class="modal-content">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <h2>📤 Sortie du troupeau</h2>
         <form id="exitForm">
           <p class="modal-subject" id="exitAnimalName"></p>
           <p class="hint">L'animal sort des statistiques mais sa fiche et son historique restent consultables.</p>
           <div class="form-row">
             <div class="form-group">
-              <label>Date *</label>
+              <label for="exitDate">Date *</label>
               <input type="date" id="exitDate" required>
             </div>
             <div class="form-group">
-              <label>Motif *</label>
+              <label for="exitReason">Motif *</label>
               <select id="exitReason" required>
                 <option value="">Sélectionner</option>
                 <option value="vendu">Vendu</option>
@@ -536,11 +550,11 @@
             </div>
           </div>
           <div class="form-group" id="exitPriceField">
-            <label>Prix de vente (€)</label>
+            <label for="exitPrice">Prix de vente (€)</label>
             <input type="number" id="exitPrice" step="0.01" min="0">
           </div>
           <div class="form-group">
-            <label>Notes</label>
+            <label for="exitNotes">Notes</label>
             <textarea id="exitNotes" rows="3"></textarea>
           </div>
           <div class="form-actions">
@@ -549,12 +563,12 @@
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
 
     <!-- Éditeur des calculs de ration -->
-    <div id="supplementsModal" class="modal">
+    <dialog id="supplementsModal" class="modal">
       <div class="modal-content modal-wide">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <h2>⚙️ Calculs de ration</h2>
         <p class="hint">
           Chaque complément se calcule soit proportionnellement au poids, soit par palier de poids,
@@ -570,18 +584,18 @@
           </div>
         </form>
       </div>
-    </div>
+    </dialog>
 
     <!-- Sélecteur de photo, déclenché depuis la fiche animal -->
     <input type="file" id="photoInput" accept="image/*" hidden>
 
     <!-- Detail Modal -->
-    <div id="detailModal" class="modal">
+    <dialog id="detailModal" class="modal">
       <div class="modal-content modal-wide">
-        <span class="close">&times;</span>
+        <button type="button" class="close" aria-label="Fermer">×</button>
         <div id="detailContent"></div>
       </div>
-    </div>
+    </dialog>
   </div>
 
   <!-- SDK Firebase: si le réseau est absent, l'app bascule en local seul -->
@@ -597,6 +611,6 @@
   <script src="seed.js"></script>
   <script src="lock.js"></script>
   <script src="sync.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
